@@ -1,0 +1,10 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel renewal invoices and late fines (hourly) (timer)
+
+[Timer]
+OnCalendar=hourly
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

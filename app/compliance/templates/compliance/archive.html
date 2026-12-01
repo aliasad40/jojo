@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Archive Export{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Archive Export</h1>
+<form method="post" class="row g-2 align-items-end mb-3">{% csrf_token %}
+  {% include "compliance/_fields.html" %}
+  <div class="col-12 col-md-auto"><button class="btn btn-primary">Create archive</button></div>
+</form>
+<div class="table-responsive">
+<table class="table table-sm small">
+  <thead><tr><th>Requested</th><th>By</th><th>Range</th><th>Status</th><th>Size</th><th></th></tr></thead>
+  <tbody>
+  {% for job in jobs %}
+  <tr><td>{{ job.created_at|date:"d-m-Y H:i" }}</td><td>{{ job.requested_by|default:"" }}</td><td>{{ job.date_from|date:"d-m-Y" }} to {{ job.date_to|date:"d-m-Y" }}</td>
+      <td>{{ job.get_status_display }}{% if job.error %} <span class="text-danger" title="{{ job.error }}">(error)</span>{% endif %}</td>
+      <td>{% if job.size_bytes %}{{ job.size_bytes|filesizeformat }}{% endif %}</td>
+      <td>{% if job.status == "done" and job.path %}<a href="{% url 'compliance:archive_download' job.pk %}">Download</a>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="6">No archives yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

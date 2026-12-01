@@ -1,0 +1,11 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel off-site rsync (daily 03:00, root; only when a target is set) (timer)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

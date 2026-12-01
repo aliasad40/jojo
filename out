@@ -1,0 +1,3 @@
+a=p|q&r\s/t
+b=2
+keep $host %{x}

@@ -1,0 +1,55 @@
+name: install-test
+
+# Full unattended install on a clean Ubuntu 26.04 runner, then the health check.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    # GitHub may not offer an `ubuntu-26.04` hosted image yet. continue-on-error keeps a missing image
+    # (or this long job) from failing the whole workflow run; switch to a self-hosted 26.04 VM label if needed.
+    runs-on: ubuntu-26.04
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write the unattended config
+        run: |
+          server_ip=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+          umask 077
+          cat > "${RUNNER_TEMP}/install.conf" <<EOF
+          COMPANY_NAME=CI Test Networks
+          SHORT_CODE=cit
+          CITY_CODE=FSD
+          CITY_NAME=Faisalabad
+          ADMIN_USER=admin
+          ADMIN_EMAIL=admin@example.com
+          ADMIN_PASSWORD=$(openssl rand -hex 12)
+          SERVER_IP=${server_ip}
+          PANEL_HOST=${server_ip}
+          HTTPS_MODE=self-signed
+          ROUTER_NAME=NAS-1
+          ROUTER_IP=192.0.2.1
+          ROUTER_VERSION=7
+          ADMIN_ALLOW_LIST=
+          EOF
+
+      - name: install.sh --config
+        # Hosted runners have less than the 40 GB free disk the preflight asks for.
+        run: sudo ICPANEL_MIN_DISK_GB=10 ./install.sh --config "${RUNNER_TEMP}/install.conf"
+
+      - name: Re-run (repair must be idempotent)
+        run: sudo ICPANEL_MIN_DISK_GB=10 ./install.sh --config "${RUNNER_TEMP}/install.conf"
+
+      - name: Health check
+        run: sudo /opt/icpanel/installer/healthcheck.sh
+
+      - name: Logs on failure
+        if: failure()
+        run: sudo journalctl --no-pager -n 300 -u freeradius -u icpanel-web -u icpanel-nms -u icpanel-nfcapd -u nginx

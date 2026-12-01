@@ -1,0 +1,258 @@
+import logging
+from datetime import timedelta
+from io import StringIO
+from pathlib import Path
+
+import pytest
+from django.core.management import call_command
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import AuditLog
+from customers.models import Service
+from customers.tests.fixtures import SECRET, completed
+from radius.models import Nas, RadAcct, RadCheck, RadReply
+from radius.services import (
+    change_rate,
+    close_sessions_for_reboot,
+    disconnect,
+    ensure_selftest_user,
+    render_mikrotik_script,
+    selftest,
+    sync_service,
+)
+
+_ids = iter(range(1, 10_000))
+
+
+def session(username, nas_ip="10.0.0.1", start=None, update=None, stop=None, sid="81a00001"):
+    return RadAcct.objects.create(
+        acctsessionid=sid, acctuniqueid=f"u{next(_ids)}", username=username, nasipaddress=nas_ip,
+        acctstarttime=start or timezone.now(), acctupdatetime=update, acctstoptime=stop,
+        framedipaddress="100.64.0.10", callingstationid="AA:BB:CC:DD:EE:FF",
+    )
+
+
+def rows(model, username):
+    return {(r.attribute, r.op, r.value) for r in model.objects.filter(username=username)}
+
+
+# ---- radcheck / radreply ----
+
+
+@pytest.mark.django_db
+def test_sync_active_plain(make_customer):
+    service = make_customer().service
+    service.status = Service.STATUS_ACTIVE
+    sync_service(service)
+    sync_service(service)  # idempotent: rows are rewritten, not duplicated
+    assert rows(RadCheck, service.pppoe_username) == {
+        ("Cleartext-Password", ":=", "Abc23456"), ("Simultaneous-Use", ":=", "1")}
+    assert rows(RadReply, service.pppoe_username) == {
+        ("Mikrotik-Rate-Limit", "=", "5M/10M"), ("Acct-Interim-Interval", "=", "300")}
+
+
+@pytest.mark.django_db
+def test_sync_suspended_with_mac_and_static_ip(make_customer):
+    service = make_customer(mac_binding="AA:BB:CC:DD:EE:FF", static_ip="100.64.1.5").service
+    service.status = Service.STATUS_SUSPENDED
+    sync_service(service)
+    assert rows(RadCheck, service.pppoe_username) == {
+        ("Cleartext-Password", ":=", "Abc23456"), ("Simultaneous-Use", ":=", "1"),
+        ("Calling-Station-Id", "==", "AA:BB:CC:DD:EE:FF"), ("Auth-Type", ":=", "Reject")}
+    assert ("Framed-IP-Address", "=", "100.64.1.5") in rows(RadReply, service.pppoe_username)
+
+
+# ---- CoA / Disconnect ----
+
+
+@pytest.mark.django_db
+def test_disconnect_uses_session_nas_and_hides_secret(make_customer, run, caplog):
+    service = make_customer().service
+    other = Nas.objects.create(name="edge2", ip="10.0.0.2", radius_secret="edge2Secret")
+    session(service.pppoe_username, nas_ip="10.0.0.2", sid="81a0beef")
+    secrets_seen = []
+
+    def fake_run(argv, **kwargs):
+        secrets_seen.append(Path(argv[7]).read_text())  # the -S file exists only while radclient runs
+        return completed("Expected Disconnect-ACK got Disconnect-NAK", returncode=1)
+
+    run.side_effect = fake_run
+    with caplog.at_level(logging.DEBUG, logger="radius.services"):
+        assert disconnect(service) is False
+    argv = run.call_args.args[0]
+    assert argv[:7] == ["radclient", "-x", "-r", "1", "-t", "3", "-S"]
+    assert argv[8:] == ["10.0.0.2:3799", "disconnect"]
+    assert secrets_seen == [other.radius_secret] and other.radius_secret not in argv
+    assert not Path(argv[7]).exists()
+    assert run.call_args.kwargs["input"] == f'User-Name = "{service.pppoe_username}"\nAcct-Session-Id = "81a0beef"\n'
+    assert run.call_args.kwargs["timeout"] and "shell" not in run.call_args.kwargs
+    assert caplog.records and "edge2Secret" not in caplog.text
+
+
+@pytest.mark.django_db
+def test_disconnect_without_session_sends_user_name_to_service_nas(make_customer, run):
+    service = make_customer().service
+    session(service.pppoe_username, stop=timezone.now())  # closed rows are ignored
+    assert disconnect(service) is True
+    assert run.call_args.args[0][8:] == ["10.0.0.1:3799", "disconnect"] and SECRET not in run.call_args.args[0]
+    assert run.call_args.kwargs["input"] == f'User-Name = "{service.pppoe_username}"\n'
+
+
+@pytest.mark.django_db
+def test_change_rate_falls_back_to_disconnect(make_customer, run):
+    service = make_customer().service
+    session(service.pppoe_username)
+    run.side_effect = [completed("CoA-NAK", returncode=1), completed("Received Disconnect-ACK")]
+    assert change_rate(service) is True
+    coa, dis = run.call_args_list
+    assert coa.args[0][9] == "coa" and 'Mikrotik-Rate-Limit = "5M/10M"' in coa.kwargs["input"]
+    assert dis.args[0][9] == "disconnect"
+
+
+@pytest.mark.django_db
+def test_radclient_missing_is_not_a_crash(make_customer, run):
+    run.side_effect = FileNotFoundError
+    assert disconnect(make_customer().service) is False
+
+
+# ---- Session hygiene ----
+
+
+@pytest.mark.django_db
+def test_stale_sessions_close_at_last_update(nas):
+    now = timezone.now()
+    stale = session("a", start=now - timedelta(hours=2), update=now - timedelta(minutes=20))
+    never_updated = session("b", start=now - timedelta(minutes=30))
+    fresh = session("c", start=now - timedelta(hours=1), update=now - timedelta(minutes=5))
+    out = StringIO()
+    call_command("radius_hygiene", stdout=out)
+    assert "Closed 2" in out.getvalue()
+    stale.refresh_from_db(), never_updated.refresh_from_db(), fresh.refresh_from_db()
+    assert stale.acctstoptime == stale.acctupdatetime and stale.acctterminatecause == "Stale-Session"
+    assert never_updated.acctstoptime == never_updated.acctstarttime
+    assert fresh.acctstoptime is None
+
+
+@pytest.mark.django_db
+def test_reboot_closes_only_sessions_started_before_boot(nas):
+    boot = timezone.now() - timedelta(minutes=10)
+    old = session("a", start=boot - timedelta(hours=3))
+    new = session("b", start=boot + timedelta(minutes=2))
+    other_router = session("c", nas_ip="10.0.0.9", start=boot - timedelta(hours=1))
+    assert close_sessions_for_reboot(nas, boot) == 1
+    old.refresh_from_db(), new.refresh_from_db(), other_router.refresh_from_db()
+    assert old.acctstoptime == boot and old.acctterminatecause == "NAS-Reboot"
+    assert new.acctstoptime is None and other_router.acctstoptime is None
+
+
+# ---- Self-test ----
+
+
+@pytest.mark.django_db
+def test_selftest(monkeypatch, run):
+    monkeypatch.setenv("ICPANEL_SELFTEST_PASSWORD", "selfPass9")
+    monkeypatch.delenv("ICPANEL_LOCAL_RADIUS_SECRET", raising=False)
+    ensure_selftest_user()
+    ensure_selftest_user()
+    assert rows(RadCheck, "icpanel-selftest") == {
+        ("Cleartext-Password", ":=", "selfPass9"), ("NAS-IP-Address", "==", "127.0.0.1")}
+    run.return_value = completed("Received Access-Accept Id 7")
+    assert selftest() is True
+    argv = run.call_args.args[0]
+    assert argv[0] == "radclient" and argv[8:] == ["127.0.0.1:1812", "auth"]
+    assert "selfPass9" not in argv and "testing123" not in argv
+    assert run.call_args.kwargs["input"] == (
+        'User-Name = "icpanel-selftest"\nUser-Password = "selfPass9"\nNAS-IP-Address = "127.0.0.1"\n')
+    run.return_value = completed("Received Access-Reject", returncode=1)
+    assert selftest() is False
+
+
+# ---- MikroTik script ----
+
+
+@pytest.mark.django_db
+def test_script_v6_vs_v7(nas):
+    v7 = render_mikrotik_script(nas)
+    assert "servers=192.168.88.10" in v7 and "primary-ntp" not in v7
+    assert "traffic-flow target add dst-address=192.168.88.10 port=2055 version=ipfix src-address=10.0.0.1" in v7
+    assert "icnat" not in v7
+    assert f'secret="{SECRET}" src-address=10.0.0.1' in v7 and 'password="apiPass123"' in v7
+    for topic in ("system", "ppp", "firewall"):
+        assert f"/system logging add topics={topic} action=icpanel" in v7
+
+    v6 = Nas(name="old1", ip="10.0.0.6", routeros_version=6, radius_secret="x")
+    v6.save()
+    assert v6.annex_a_source == "syslog"
+    text = render_mikrotik_script(v6)
+    assert "primary-ntp=192.168.88.10" in text and "servers=" not in text
+    assert "/ip firewall nat set [find chain=srcnat] log=yes log-prefix=icnat" in text
+    assert "traffic-flow" not in text
+
+    nas.annex_a_source = "syslog"
+    text = render_mikrotik_script(nas)
+    assert "servers=192.168.88.10" in text and "icnat" in text and "traffic-flow" not in text
+
+
+@pytest.mark.django_db
+def test_render_command(nas):
+    out = StringIO()
+    call_command("render_mikrotik_script", "core1", stdout=out)
+    assert out.getvalue().startswith("# icpanel MikroTik script for router core1")
+    assert AuditLog.objects.filter(action="nas.script_render").exists()
+
+
+# ---- Screens ----
+
+
+@pytest.mark.django_db
+def test_online_users_and_disconnect(login, make_customer, run, caplog):
+    customer = make_customer()
+    row = session(customer.service.pppoe_username, sid="sess-9")
+    session("icpanel-selftest", nas_ip="127.0.0.1")
+    client = login("Operator")
+    page = client.get(reverse("radius:online"))
+    assert page.status_code == 200 and b"FSD-0001" in page.content and b'X-Icpanel-Poll' in page.content
+    assert b"icpanel-selftest" not in page.content
+    partial = client.get(reverse("radius:online"), HTTP_HX_REQUEST="true")
+    assert b"<html" not in partial.content and b"FSD-0001" in partial.content
+
+    with caplog.at_level(logging.DEBUG, logger="radius.services"):
+        response = client.post(reverse("radius:online_disconnect", args=[row.pk]))
+    assert response.status_code == 302
+    assert run.call_args.args[0][8:] == ["10.0.0.1:3799", "disconnect"]
+    assert 'Acct-Session-Id = "sess-9"' in run.call_args.kwargs["input"]
+    assert SECRET not in caplog.text
+    assert AuditLog.objects.filter(action="session.disconnect").exists()
+    assert login("Compliance").get(reverse("radius:online")).status_code == 403
+
+
+@pytest.mark.django_db
+def test_router_screens(login, run, make_customer, nas):
+    assert login("Operator").get(reverse("radius:routers")).status_code == 403
+    client = login("Admin")
+    data = {"name": "edge3", "ip": "10.0.0.3", "routeros_version": "6", "annex_a_source": "", "api_user": "icpanel",
+            "api_port": "8728", "monitored_interfaces": "ether1, sfp1", "location": "POP-2", "is_active": "on"}
+    run.return_value = completed("", returncode=1)  # helper fails: warning, no crash
+    response = client.post(reverse("radius:router_create"), data, follow=True)
+    edge = Nas.objects.get(name="edge3")
+    assert len(edge.radius_secret) == 24 and len(edge.api_password) == 24 and edge.annex_a_source == "syslog"
+    assert run.call_args.args[0] == ["sudo", "-n", "/usr/local/sbin/icpanel-nas-sync"]
+    assert run.call_args.kwargs["timeout"] == 60
+    assert any("icpanel-nas-sync failed" in str(m) for m in response.context["messages"])
+    assert AuditLog.objects.get(action="nas.create").after.get("radius_secret") is None
+
+    bad = client.post(reverse("radius:router_create"), {**data, "name": "bad name;", "ip": "10.0.0.4"})
+    assert bad.status_code == 200 and "name" in bad.context["form"].errors
+
+    script = client.get(reverse("radius:router_script", args=[edge.pk]))
+    assert script["Content-Disposition"] == 'attachment; filename="icpanel-edge3.rsc"'
+    assert b"primary-ntp=" in script.content
+    assert AuditLog.objects.filter(action="nas.script_download").exists()
+
+    make_customer()  # uses router core1
+    client.post(reverse("radius:router_delete", args=[nas.pk]))
+    assert Nas.objects.filter(pk=nas.pk).exists()
+    client.post(reverse("radius:router_delete", args=[edge.pk]))
+    assert not Nas.objects.filter(pk=edge.pk).exists()
+    assert AuditLog.objects.filter(action="nas.delete").exists()

@@ -1,0 +1,28 @@
+# Runtime dependencies, pinned (installed by install.sh into /opt/icpanel/venv).
+# shortcut: versions are pinned but not hash-locked; add --require-hashes once a Linux lock file is generated in CI.
+asgiref==3.13.0
+brotli==1.2.1
+cffi==2.1.1
+cryptography==50.0.2
+cssselect2==0.10.1
+Django==5.2.19
+django-axes==9.1.0
+et_xmlfile==2.0.0
+fonttools==4.69.1
+gunicorn==27.0.1
+librouteros==4.2.2
+openpyxl==3.1.5
+packaging==26.4
+pillow==13.0.0
+psycopg==3.3.9
+psycopg-binary==3.3.9
+pycparser==3.12
+pydyf==0.13.0
+pyphen==0.19.0
+sqlparse==0.6.1
+tinycss2==1.5.1
+tinyhtml5==2.1.0
+tzdata==2026.6
+weasyprint==70.0
+webencodings==0.6.1
+zopfli==0.4.3

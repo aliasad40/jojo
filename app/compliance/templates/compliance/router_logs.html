@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Router Logs{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Router Logs</h1>
+<form method="get" class="row g-2 align-items-end mb-3">
+  {% include "compliance/_fields.html" %}
+  <div class="col-12 col-md-auto"><button class="btn btn-primary">Show</button></div>
+</form>
+{% if form.is_bound and form.is_valid %}
+  {% if not found %}<p>No log file for that router and day.</p>
+  {% else %}
+  <p class="small">{{ lines|length }} line{{ lines|length|pluralize }}{% if capped %} <span class="badge text-bg-warning">first {{ cap }} only; add a search text</span>{% endif %}</p>
+  <pre class="small bg-body-tertiary p-2 border" style="max-height: 70vh; overflow: auto">{% for l in lines %}{{ l }}
+{% endfor %}</pre>
+  {% endif %}
+{% endif %}
+{% endblock %}

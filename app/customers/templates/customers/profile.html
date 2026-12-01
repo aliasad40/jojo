@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}{{ customer.customer_id }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <h1 class="h4 mb-0 me-auto">{{ customer.customer_id }} · {{ customer.name }}
+    {% if customer.status == 'closed' %}<span class="badge text-bg-dark">Closed</span>{% else %}{% include "customers/_status.html" with status=service.status %}{% endif %}</h1>
+  {% if can_edit %}<a class="btn btn-outline-primary btn-sm" href="{% url 'customers:edit' customer.pk %}">Edit</a>{% endif %}
+</div>
+
+<ul class="nav nav-tabs mb-3" role="tablist">
+  <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#t-details" type="button" role="tab">Details</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-service" type="button" role="tab">Service</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-invoices" type="button" role="tab">Invoices</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-payments" type="button" role="tab">Payments</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-sessions" type="button" role="tab">Sessions</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-tickets" type="button" role="tab">Tickets</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-history" type="button" role="tab">History</button></li>
+</ul>
+
+<div class="tab-content">
+<div class="tab-pane fade show active" id="t-details" role="tabpanel">
+  <dl class="row">
+    <dt class="col-sm-3">Mobile</dt><dd class="col-sm-9">{{ customer.mobile }}</dd>
+    <dt class="col-sm-3">Alternate contact</dt><dd class="col-sm-9">{{ customer.alt_contact|default:"-" }}</dd>
+    <dt class="col-sm-3">Email</dt><dd class="col-sm-9">{{ customer.email|default:"-" }}</dd>
+    <dt class="col-sm-3">CNIC</dt><dd class="col-sm-9">{{ customer.cnic }}</dd>
+    <dt class="col-sm-3">NTN</dt><dd class="col-sm-9">{{ customer.ntn }}</dd>
+    <dt class="col-sm-3">Type</dt><dd class="col-sm-9">{{ customer.type }}</dd>
+    <dt class="col-sm-3">Address</dt><dd class="col-sm-9">{{ customer.address|linebreaksbr }}</dd>
+    <dt class="col-sm-3">Area / City</dt><dd class="col-sm-9">{{ customer.area }}, {{ customer.city.name }}</dd>
+    <dt class="col-sm-3">Location</dt><dd class="col-sm-9">{{ customer.latitude }}, {{ customer.longitude }}</dd>
+    <dt class="col-sm-3">Created</dt><dd class="col-sm-9">{{ customer.created_at }}</dd>
+  </dl>
+</div>
+
+<div class="tab-pane fade" id="t-service" role="tabpanel">
+  <dl class="row">
+    <dt class="col-sm-3">PPPoE username</dt><dd class="col-sm-9"><code>{{ service.pppoe_username }}</code></dd>
+    {% if is_admin %}<dt class="col-sm-3">PPPoE password</dt><dd class="col-sm-9"><code>{{ service.pppoe_password }}</code></dd>{% endif %}
+    <dt class="col-sm-3">Package</dt><dd class="col-sm-9">{{ service.package }} <code>{{ service.package.rate_limit }}</code></dd>
+    <dt class="col-sm-3">MAC binding</dt><dd class="col-sm-9">{{ service.mac_binding|default:"-" }}</dd>
+    <dt class="col-sm-3">Static IP</dt><dd class="col-sm-9">{{ service.static_ip|default:"-" }}</dd>
+    <dt class="col-sm-3">Router</dt><dd class="col-sm-9">{{ service.nas }}</dd>
+    <dt class="col-sm-3">Activated</dt><dd class="col-sm-9">{{ service.activated_at|default:"-" }}</dd>
+    <dt class="col-sm-3">Expires</dt><dd class="col-sm-9">{{ service.expires_at|default:"-" }}</dd>
+  </dl>
+  {% if can_edit and customer.status != 'closed' %}
+  <div class="d-flex flex-wrap gap-2 align-items-start">
+    {% if not service.activated_at %}
+    <form method="post" action="{% url 'customers:action' customer.pk 'activate' %}" class="card card-body p-2">{% csrf_token %}
+      <div class="row g-2 align-items-end">
+        <div class="col-6"><label class="form-label small" for="inst">Installation fee</label><input class="form-control form-control-sm" id="inst" name="installation_fee" type="number" min="0" step="0.01"></div>
+        <div class="col-6"><label class="form-label small" for="dep">Security deposit</label><input class="form-control form-control-sm" id="dep" name="security_deposit" type="number" min="0" step="0.01"></div>
+        <div class="col-12"><button class="btn btn-success btn-sm">Activate</button></div>
+      </div>
+    </form>
+    {% endif %}
+    {% if service.status == 'active' %}{% include "customers/_action.html" with action="suspend" label="Suspend" css="btn-warning" %}{% endif %}
+    {% if service.status == 'suspended' %}{% include "customers/_action.html" with action="resume" label="Resume" css="btn-success" %}{% endif %}
+    {% if service.status == 'expired' %}{% include "customers/_action.html" with action="reactivate" label="Reactivate" css="btn-success" %}{% endif %}
+    {% if packages %}
+    <form method="post" action="{% url 'customers:action' customer.pk 'change-package' %}" class="d-flex gap-1">{% csrf_token %}
+      <select class="form-select form-select-sm" name="package" aria-label="New package">{% for p in packages %}<option value="{{ p.pk }}">{{ p }}</option>{% endfor %}</select>
+      <button class="btn btn-outline-primary btn-sm text-nowrap">Change package</button>
+    </form>
+    {% endif %}
+    {% if service.mac_binding %}{% include "customers/_action.html" with action="reset-mac" label="Reset MAC" css="btn-outline-secondary" %}{% endif %}
+    {% include "customers/_action.html" with action="disconnect" label="Disconnect session" css="btn-outline-secondary" %}
+    {% include "customers/_action.html" with action="close" label="Close account" css="btn-outline-danger" confirm="Close this account? The service is disabled and the session disconnected." %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="tab-pane fade" id="t-invoices" role="tabpanel">
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th>Number</th><th>Issued</th><th>Due</th><th>Period</th><th class="text-end">Total</th><th>Status</th></tr></thead>
+    <tbody>{% for i in invoices %}<tr><td>{{ i.number }}</td><td>{{ i.issue_date }}</td><td>{{ i.due_date }}</td><td>{{ i.period_from|date:"Y-m-d"|default:"-" }} – {{ i.period_to|date:"Y-m-d"|default:"-" }}</td><td class="text-end">{{ i.total }}</td><td>{{ i.get_status_display }}</td></tr>
+    {% empty %}<tr><td colspan="6" class="text-muted">No invoices.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="tab-pane fade" id="t-payments" role="tabpanel">
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th>Received</th><th>Invoice</th><th>Method</th><th>Reference</th><th class="text-end">Amount</th></tr></thead>
+    <tbody>{% for p in payments %}<tr><td>{{ p.received_on }}</td><td>{{ p.invoice.number }}</td><td>{{ p.get_method_display }}</td><td>{{ p.reference }}</td><td class="text-end">{{ p.amount }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-muted">No payments.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="tab-pane fade" id="t-sessions" role="tabpanel">
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th>Start</th><th>Stop</th><th>IP</th><th>MAC</th><th>Router IP</th><th>Cause</th><th class="text-end">Down / Up</th></tr></thead>
+    <tbody>{% for s in sessions %}<tr><td>{{ s.acctstarttime }}</td><td>{{ s.acctstoptime|default:"online" }}</td><td>{{ s.framedipaddress|default:"-" }}</td><td>{{ s.callingstationid }}</td><td>{{ s.nasipaddress }}</td><td>{{ s.acctterminatecause }}</td><td class="text-end">{{ s.acctoutputoctets|default:0|filesizeformat }} / {{ s.acctinputoctets|default:0|filesizeformat }}</td></tr>
+    {% empty %}<tr><td colspan="7" class="text-muted">No sessions.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="tab-pane fade" id="t-tickets" role="tabpanel">
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th>Number</th><th>Subject</th><th>Category</th><th>Status</th><th>Created</th></tr></thead>
+    <tbody>{% for t in tickets %}<tr><td>{{ t.number }}</td><td>{{ t.subject }}</td><td>{{ t.get_category_display }}</td><td>{{ t.get_status_display }}</td><td>{{ t.created_at }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-muted">No tickets.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="tab-pane fade" id="t-history" role="tabpanel">
+  {% for v in versions %}
+  <div class="card mb-2"><div class="card-body p-2 small">
+    <div class="fw-semibold">{{ v.valid_from }} – {{ v.valid_to|default:"current" }} · {{ v.changed_by|default:"system" }}</div>
+    <div>{% for key, value in v.snapshot.items %}<span class="me-3"><span class="text-muted">{{ key }}:</span> {{ value }}</span>{% endfor %}</div>
+  </div></div>
+  {% empty %}<p class="text-muted">No history.</p>{% endfor %}
+</div>
+</div>
+{% endblock %}

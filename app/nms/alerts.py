@@ -1,0 +1,33 @@
+"""Open and resolve alerts. Any module may call these; nms.notify sends the messages later.
+
+Kinds used across the project: router_down, router_rebooted, interface_down, high_cpu, ppp_drop,
+router_clock, server_clock, radius_down, flow_stale, disk, job_failed, backup_stale, offsite_stale.
+"""
+
+from django.db import transaction
+from django.utils import timezone
+
+from nms.models import Alert
+
+
+@transaction.atomic
+def open_alert(kind, severity, message, nas=None):
+    """Return (alert, created). An alert already open for (kind, nas) is kept; severity may escalate."""
+    alert = Alert.objects.select_for_update().filter(kind=kind, nas=nas, resolved_at__isnull=True).first()
+    if alert:
+        if alert.severity != severity and severity == Alert.CRITICAL:
+            alert.severity, alert.message, alert.notified_at = severity, message, None
+            alert.save(update_fields=["severity", "message", "notified_at"])
+        return alert, False
+    return Alert.objects.create(kind=kind, severity=severity, message=message, nas=nas,
+                                started_at=timezone.now()), True
+
+
+@transaction.atomic
+def resolve_alert(kind, nas=None):
+    """Resolve the open alert for (kind, nas), if any. Returns the alert or None."""
+    alert = Alert.objects.select_for_update().filter(kind=kind, nas=nas, resolved_at__isnull=True).first()
+    if alert:
+        alert.resolved_at = timezone.now()
+        alert.save(update_fields=["resolved_at"])
+    return alert

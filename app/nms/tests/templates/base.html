@@ -1,0 +1,4 @@
+{# Test-only stand-in for core/templates/base.html while other apps' URL names are not built yet. #}
+<title>{% block title %}{% endblock %}</title>
+{% for message in messages %}<div>{{ message }}</div>{% endfor %}
+{% block content %}{% endblock %}

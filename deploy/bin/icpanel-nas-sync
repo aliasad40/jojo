@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# icpanel-nas-sync: regenerate everything that depends on the router list, from the database.
+#   - ufw: 1812,1813,514,2055,123/udp from each active router; 80 open; 22 and 443 open (22 rate-limited)
+#     or limited to SiteSettings.admin_allow_list when it is set
+#   - chrony `allow` per router, nfcapd sources, per-router flow and syslog directories
+#   - restarts FreeRADIUS (it loads clients only at start), and nfcapd/chrony when their config changed
+# Runs as root. The panel calls it through sudoers with NO arguments: it takes nothing from the caller,
+# and every IP read from the database is validated before use.
+set -Eeuo pipefail
+umask 022
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+readonly DB_NAME=icpanel
+readonly FLOW_DIR=/var/lib/icpanel/flows
+readonly SYSLOG_DIR=/var/log/icpanel/syslog
+readonly CHRONY_FILE=/etc/chrony/conf.d/icpanel.conf
+readonly NFCAPD_FILE=/etc/icpanel/nfcapd.sources
+readonly LOCK_FILE=/run/icpanel-nas-sync.lock
+readonly RULE_TAG=icpanel
+readonly ROUTER_PORTS=1812,1813,514,2055,123
+
+die()  { printf 'icpanel-nas-sync: %s\n' "$*" >&2; exit 1; }
+warn() { printf 'icpanel-nas-sync: WARN: %s\n' "$*" >&2; }
+
+valid_ipv4() {
+  [[ $1 =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
+  local octet
+  for octet in "${BASH_REMATCH[@]:1}"; do (( octet <= 255 )) || return 1; done
+}
+
+valid_cidr4() {
+  [[ $1 == */* ]] || { valid_ipv4 "$1"; return; }
+  [[ ${1#*/} =~ ^([0-9]|[12][0-9]|3[0-2])$ ]] && valid_ipv4 "${1%/*}"
+}
+
+db_query() { (cd / && runuser -u postgres -- psql -X -q -At -v ON_ERROR_STOP=1 -d "${DB_NAME}" "$@"); }
+
+# Write FILE only when CONTENT differs; returns 0 when it changed.
+write_if_changed() {
+  local file=$1 content=$2 tmp
+  if [[ -f ${file} && "$(cat "${file}")" == "${content}" ]]; then return 1; fi
+  tmp=$(mktemp "${file}.XXXXXX")
+  printf '%s\n' "${content}" > "${tmp}"
+  chmod 0644 "${tmp}"
+  mv -f "${tmp}" "${file}"
+}
+
+ROUTER_IPS=()
+ROUTER_IDENTS=()
+ALLOW=()
+
+load_routers() {
+  local rows ip name ident
+  local -A seen=()
+  rows=$(db_query -F $'\t' -c "SELECT host(ip), name FROM radius_nas WHERE is_active ORDER BY id")
+  while IFS=$'\t' read -r ip name; do
+    [[ -n ${ip} ]] || continue
+    if ! valid_ipv4 "${ip}"; then warn "skipping router with invalid IP '${ip}'"; continue; fi
+    # nfcapd ident: the router name reduced to safe characters, unique.
+    ident=${name//[^A-Za-z0-9_-]/_}
+    ident=${ident:0:32}
+    if [[ -z ${ident} || -n ${seen[${ident}]:-} ]]; then ident="nas_${ip//./_}"; fi
+    seen[${ident}]=1
+    ROUTER_IPS+=("${ip}")
+    ROUTER_IDENTS+=("${ident}")
+  done <<< "${rows}"
+}
+
+load_allow_list() {
+  local raw entry
+  raw=$(db_query -c "SELECT admin_allow_list FROM core_sitesettings ORDER BY id LIMIT 1")
+  raw=${raw//,/$'\n'}
+  while IFS= read -r entry; do
+    entry=${entry//[[:space:]]/}
+    [[ -n ${entry} ]] || continue
+    if valid_cidr4 "${entry}"; then ALLOW+=("${entry}"); else warn "ignoring invalid allow-list entry '${entry}'"; fi
+  done <<< "${raw}"
+  if [[ -n ${raw//[[:space:]]/} && ${#ALLOW[@]} -eq 0 ]]; then
+    warn "admin allow-list has no valid entry: SSH and HTTPS stay open"
+  fi
+}
+
+make_dirs() {
+  local ip syslog_owner=root
+  id -u syslog > /dev/null 2>&1 && syslog_owner=syslog
+  for ip in "${ROUTER_IPS[@]}"; do
+    install -d -m 0750 -o icpanel -g icpanel "${FLOW_DIR}/${ip}"
+    # rsyslog (user syslog) writes, the panel (group icpanel) reads, gzips and deletes.
+    install -d -m 2770 -o "${syslog_owner}" -g icpanel "${SYSLOG_DIR}/${ip}"
+  done
+}
+
+sync_chrony() {
+  local ip content="# Managed by icpanel-nas-sync: serve NTP to active routers only."
+  for ip in "${ROUTER_IPS[@]}"; do content+=$'\n'"allow ${ip}"; done
+  if write_if_changed "${CHRONY_FILE}" "${content}"; then systemctl restart chrony; fi
+}
+
+sync_nfcapd() {
+  local i sources=""
+  for i in "${!ROUTER_IPS[@]}"; do
+    sources+="${sources:+ }-n ${ROUTER_IDENTS[i]},${ROUTER_IPS[i]},${FLOW_DIR}/${ROUTER_IPS[i]}"
+  done
+  local content="# Managed by icpanel-nas-sync."$'\n'"NFCAPD_SOURCES=\"${sources}\""
+  if (( ${#ROUTER_IPS[@]} == 0 )); then
+    write_if_changed "${NFCAPD_FILE}" "${content}" || true
+    systemctl stop icpanel-nfcapd.service
+    warn "no active routers: nfcapd stopped"
+  elif write_if_changed "${NFCAPD_FILE}" "${content}" || ! systemctl is-active --quiet icpanel-nfcapd.service; then
+    systemctl restart icpanel-nfcapd.service
+  fi
+}
+
+# Every rule this helper adds carries comment 'icpanel'. Remove them all, then add the current set.
+# Rules added by hand without that comment are left alone.
+sync_ufw() {
+  local added line net ip
+  local -a args
+  added=$(ufw show added)
+  while IFS= read -r line; do
+    [[ ${line} == "ufw "*" comment '${RULE_TAG}'" ]] || continue
+    line=${line#ufw }
+    line=${line% comment \'"${RULE_TAG}"\'}
+    read -ra args <<< "${line}"
+    ufw --force delete "${args[@]}" > /dev/null
+  done <<< "${added}"
+
+  ufw allow 80/tcp comment "${RULE_TAG}" > /dev/null
+  if (( ${#ALLOW[@]} )); then
+    for net in "${ALLOW[@]}"; do
+      ufw allow proto tcp from "${net}" to any port 22,443 comment "${RULE_TAG}" > /dev/null
+    done
+  else
+    ufw limit 22/tcp comment "${RULE_TAG}" > /dev/null
+    ufw allow 443/tcp comment "${RULE_TAG}" > /dev/null
+  fi
+  for ip in "${ROUTER_IPS[@]}"; do
+    ufw allow proto udp from "${ip}" to any port "${ROUTER_PORTS}" comment "${RULE_TAG}" > /dev/null
+  done
+  if [[ $(ufw status) == "Status: active"* ]]; then ufw reload > /dev/null; fi
+}
+
+main() {
+  [[ $# -eq 0 ]] || die "takes no arguments"
+  [[ ${EUID} -eq 0 ]] || die "must run as root"
+  exec 9> "${LOCK_FILE}"
+  flock -w 120 9 || die "another icpanel-nas-sync is still running"
+
+  load_routers
+  load_allow_list
+  make_dirs
+  sync_ufw
+  sync_chrony
+  sync_nfcapd
+  systemctl restart freeradius
+  printf 'icpanel-nas-sync: %d active router(s) synced\n' "${#ROUTER_IPS[@]}"
+}
+
+main "$@"

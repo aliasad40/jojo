@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{% if package.pk %}Edit package{% else %}Add package{% endif %}{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">{% if package.pk %}Edit {{ package.name }}{% else %}Add package{% endif %}</h1>
+<form method="post" novalidate>{% csrf_token %}
+  <div class="row g-3 mb-3">{% for field in form %}{% include "customers/_field.html" %}{% endfor %}</div>
+  <button class="btn btn-primary">Save</button>
+  <a class="btn btn-link" href="{% url 'customers:packages' %}">Cancel</a>
+</form>
+{% endblock %}

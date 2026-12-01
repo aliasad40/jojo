@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Settings</h1>
+<ul class="nav nav-tabs flex-wrap mb-3">
+  {% for key, label in tabs %}
+  <li class="nav-item"><a class="nav-link {% if key == tab %}active{% endif %}" {% if key == tab %}aria-current="page"{% endif %} href="?tab={{ key }}">{{ label }}</a></li>
+  {% endfor %}
+</ul>
+
+{% if form %}
+<div class="row"><div class="col-12 col-lg-8 col-xl-6">
+  <form method="post" enctype="multipart/form-data" action="?tab={{ tab }}" class="card card-body">{% csrf_token %}
+    {% if tab == "notifications" %}
+      <p class="small mb-2">Telegram token: <strong>{{ site_obj.telegram_bot_token_enc|yesno:"set,not set" }}</strong>
+        · SMTP password: <strong>{{ site_obj.smtp_password_enc|yesno:"set,not set" }}</strong></p>
+      {% include "core/_fields.html" with fields=form.main_fields %}
+      <h2 class="h6 mt-2">Alert rules</h2>
+      {% include "core/_fields.html" with fields=form.rule_fields %}
+    {% else %}
+      {% include "core/_fields.html" %}
+    {% endif %}
+    {% if tab == "offsite" %}<p class="form-text">Allow-list: one IP or network per line (e.g. 203.0.113.10 or 203.0.113.0/28). Empty = ports 22 and 443 open to all. Saving a changed list updates the firewall.</p>{% endif %}
+    <div><button class="btn btn-primary">Save</button></div>
+  </form>
+  {% if tab == "notifications" %}{% url 'nms:telegram_test' as tg_url %}{% if tg_url %}
+  <form method="post" action="{{ tg_url }}" class="mt-2">{% csrf_token %}
+    <button class="btn btn-outline-secondary btn-sm">Send test message</button>
+  </form>{% endif %}{% endif %}
+</div></div>
+
+{% elif tab == "cities" %}
+<a class="btn btn-primary btn-sm mb-3" href="{% url 'core:crud_new' 'city' %}">Add city</a>
+{% for city in cities %}
+<div class="card mb-3"><div class="card-body">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h2 class="h6 mb-0 me-auto">{{ city.name }} <span class="badge text-bg-secondary">{{ city.code }}</span></h2>
+    <a class="btn btn-outline-secondary btn-sm" href="{% url 'core:crud_edit' 'city' city.pk %}">Edit</a>
+    <form method="post" action="{% url 'core:crud_delete' 'city' city.pk %}" onsubmit="return confirm('Delete this city?')">{% csrf_token %}<button class="btn btn-outline-danger btn-sm">Delete</button></form>
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'core:crud_new' 'area' %}?city={{ city.pk }}">Add area</a>
+  </div>
+  <ul class="list-group list-group-flush">
+    {% for area in city.areas.all %}
+    <li class="list-group-item d-flex align-items-center gap-2 px-0">
+      <span class="me-auto">{{ area.name }}</span>
+      <a class="btn btn-link btn-sm" href="{% url 'core:crud_edit' 'area' area.pk %}">Edit</a>
+      <form method="post" action="{% url 'core:crud_delete' 'area' area.pk %}" onsubmit="return confirm('Delete this area?')">{% csrf_token %}<button class="btn btn-link btn-sm text-danger">Delete</button></form>
+    </li>
+    {% empty %}<li class="list-group-item px-0 text-body-secondary">No areas yet.</li>{% endfor %}
+  </ul>
+</div></div>
+{% empty %}<p class="text-body-secondary">No cities yet.</p>{% endfor %}
+
+{% elif tab == "routers" %}
+{% url 'radius:routers' as routers_url %}
+<p>Routers (NAS), their RADIUS secrets and the MikroTik setup script are managed on the Routers page.</p>
+{% if routers_url %}<a class="btn btn-primary" href="{{ routers_url }}">Open Routers</a>{% else %}<p class="text-body-secondary">The Routers page is not installed.</p>{% endif %}
+
+{% elif tab == "portmap" %}
+<a class="btn btn-primary btn-sm mb-3" href="{% url 'core:crud_new' 'port' %}">Add port</a>
+<div class="table-responsive"><table class="table table-sm align-middle">
+  <thead><tr><th>Protocol</th><th>Port</th><th>Application</th><th></th></tr></thead>
+  <tbody>{% for p in ports %}
+  <tr><td>{{ p.get_protocol_display }}</td><td>{{ p.port }}</td><td>{{ p.label }}</td>
+    <td class="text-end text-nowrap"><a class="btn btn-link btn-sm" href="{% url 'core:crud_edit' 'port' p.pk %}">Edit</a>
+      <form class="d-inline" method="post" action="{% url 'core:crud_delete' 'port' p.pk %}" onsubmit="return confirm('Delete this port?')">{% csrf_token %}<button class="btn btn-link btn-sm text-danger">Delete</button></form></td></tr>
+  {% empty %}<tr><td colspan="4" class="text-body-secondary">No ports mapped.</td></tr>{% endfor %}</tbody>
+</table></div>
+
+{% elif tab == "backup" %}
+<dl class="row">
+  <dt class="col-sm-4">Last backup</dt>
+  <dd class="col-sm-8">{{ backup.last_backup|default:"none found" }}{% if backup.backup_stale %} <span class="badge text-bg-warning">stale</span>{% endif %}</dd>
+  <dt class="col-sm-4">Last off-site sync</dt>
+  <dd class="col-sm-8">{% if site_obj.offsite_target %}{{ backup.last_offsite|default:"never" }}{% if backup.offsite_stale %} <span class="badge text-bg-warning">stale</span>{% endif %}{% else %}<span class="badge text-bg-warning">not configured</span>{% endif %}</dd>
+  <dt class="col-sm-4">Backup private key on server</dt>
+  <dd class="col-sm-8">{% if backup.key_present is None %}unknown (not readable by the panel){% elif backup.key_present %}<span class="badge text-bg-danger">still present</span>{% else %}removed{% endif %}</dd>
+</dl>
+{% if backup.key_present %}<div class="alert alert-danger">/root/icpanel-backup-key.txt is still on the server. Copy it somewhere safe off the server, then delete it.</div>{% endif %}
+{% endif %}
+{% endblock %}

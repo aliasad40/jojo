@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}New invoice{% endblock %}
+{% block content %}
+<h1 class="h4">Billing</h1>
+{% include "billing/_nav.html" %}
+<form method="post">{% csrf_token %}
+  {{ lines.management_form }}
+  {% if lines.non_form_errors %}<div class="alert alert-danger">{{ lines.non_form_errors }}</div>{% endif %}
+  <div class="mb-3 col-12 col-md-4">
+    <label class="form-label" for="{{ pick.customer.id_for_label }}">Customer ID</label>
+    <input id="{{ pick.customer.id_for_label }}" name="{{ pick.customer.html_name }}" value="{{ pick.customer.value|default:'' }}" class="form-control {% if pick.customer.errors %}is-invalid{% endif %}" placeholder="FSD-0001" required>
+    {% for e in pick.customer.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+  </div>
+  <p class="small text-muted">Tax is applied per item type from Settings. Leave unused rows empty.</p>
+  {% for f in lines %}
+  <div class="row g-2 mb-2 border-bottom pb-2">
+    <div class="col-12 col-md-3">
+      <select name="{{ f.item_type.html_name }}" class="form-select {% if f.item_type.errors %}is-invalid{% endif %}" aria-label="Item type">
+        <option value="">Item type</option>
+        {% for value, label in f.fields.item_type.choices %}{% if value %}<option value="{{ value }}" {% if f.item_type.value|stringformat:"s" == value|stringformat:"s" %}selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-5"><input name="{{ f.description.html_name }}" value="{{ f.description.value|default:'' }}" maxlength="200" class="form-control" placeholder="Description (optional)" aria-label="Description"></div>
+    <div class="col-4 col-md-1"><input name="{{ f.qty.html_name }}" value="{{ f.qty.value|default:'' }}" type="number" step="0.01" min="0.01" class="form-control {% if f.qty.errors %}is-invalid{% endif %}" aria-label="Quantity"></div>
+    <div class="col-8 col-md-3"><input name="{{ f.unit_price.html_name }}" value="{{ f.unit_price.value|default:'' }}" type="number" step="0.01" min="0" class="form-control {% if f.unit_price.errors %}is-invalid{% endif %}" placeholder="Unit price" aria-label="Unit price"></div>
+    {% if f.errors %}<div class="col-12 small text-danger">{% for field, errs in f.errors.items %}{{ field }}: {{ errs|join:", " }} {% endfor %}</div>{% endif %}
+  </div>
+  {% endfor %}
+  <button class="btn btn-primary">Create invoice</button>
+</form>
+{% endblock %}

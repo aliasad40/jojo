@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Run a Django management command with the panel environment: sudo -u icpanel icpanel-manage <command> ...
+# It does not switch users: run as icpanel normally; root stays root (integrity_run needs root).
+set -Eeuo pipefail
+
+readonly ENV_FILE=/etc/icpanel/icpanel.env
+
+if [[ ${EUID} -ne 0 && $(id -un) != icpanel ]]; then
+  printf 'icpanel-manage: run as icpanel (sudo -u icpanel %s ...) or root\n' "$0" >&2
+  exit 1
+fi
+
+# KEY=value lines only; the file is parsed, never sourced.
+while IFS= read -r line || [[ -n ${line} ]]; do
+  [[ ${line} =~ ^([A-Z][A-Z0-9_]*)=(.*)$ ]] || continue
+  export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
+done < "${ENV_FILE}"
+
+cd /opt/icpanel/app
+exec /opt/icpanel/venv/bin/python manage.py "$@"

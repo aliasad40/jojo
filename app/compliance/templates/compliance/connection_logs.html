@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Connection Logs{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Connection Logs (Annex-A)</h1>
+<form method="post" class="row g-2 align-items-end mb-3">{% csrf_token %}
+  {% include "compliance/_fields.html" %}
+  <div class="col-12 col-md-auto d-flex gap-2 flex-wrap">
+    <button class="btn btn-primary">Search</button>
+    <button class="btn btn-outline-secondary" name="export" value="xlsx">Excel</button>
+    <button class="btn btn-outline-secondary" name="export" value="csv">CSV</button>
+    <button class="btn btn-outline-secondary" name="export" value="pdf">PDF</button>
+  </div>
+  <div class="col-12 small text-body-secondary">Window at most 24 hours, Pakistan time. Screen shows up to {{ limit }} rows; Excel/CSV up to {{ limits.csv }}, PDF up to {{ limits.pdf }}.</div>
+</form>
+{% if rows is not None %}
+<p class="small">{{ rows|length }} row{{ rows|length|pluralize }}{% if truncated %} <span class="badge text-bg-warning">more rows exist; narrow the search or export</span>{% endif %}</p>
+<div class="table-responsive">
+<table class="table table-sm table-striped small">
+  <thead><tr>{% for c in columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for row in rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="{{ columns|length }}">No connections found.</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

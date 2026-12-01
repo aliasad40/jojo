@@ -1,0 +1,17 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel off-site rsync (daily 03:00, root; only when a target is set)
+Wants=postgresql.service
+After=network-online.target postgresql.service
+OnFailure=icpanel-alert@%n.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/opt/icpanel/installer/offsite.sh
+TimeoutStartSec=6h
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes

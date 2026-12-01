@@ -1,0 +1,85 @@
+# Developer contract
+
+Shared names that every part of the project relies on. `docs/design-v2.md` says *what*; this file says *where*.
+
+## Runtime layout
+
+| Item | Value |
+| --- | --- |
+| Code | `/opt/icpanel/app` (Django project, `manage.py` here); venv `/opt/icpanel/venv` |
+| Run a command | `sudo -u icpanel /opt/icpanel/bin/icpanel-manage <command>` (wrapper that loads the env file and runs `venv/bin/python app/manage.py`) |
+| Env file | `/etc/icpanel/icpanel.env`, mode 640 root:icpanel |
+| Static | `ICPANEL_STATIC_ROOT=/opt/icpanel/static`, served by nginx at `/static/` |
+| Media (logo) | `ICPANEL_MEDIA_ROOT=/var/lib/icpanel/media`, served by nginx at `/media/` |
+| Gunicorn | unix socket `/run/icpanel/gunicorn.sock`; nginx sets `X-Real-IP $remote_addr` and `X-Forwarded-Proto $scheme` |
+
+### Environment variables (`/etc/icpanel/icpanel.env`)
+
+`ICPANEL_SECRET_KEY`, `ICPANEL_FERNET_KEY`, `ICPANEL_ALLOWED_HOSTS` (comma list), `ICPANEL_DB_NAME`, `ICPANEL_DB_USER`, `ICPANEL_DB_PASSWORD`, `ICPANEL_DB_HOST`, `ICPANEL_DB_PORT`, `ICPANEL_SERVER_IP`, `ICPANEL_HSTS` (1 with Let's Encrypt), `ICPANEL_STATIC_ROOT`, `ICPANEL_MEDIA_ROOT`, `ICPANEL_FLOW_DIR`, `ICPANEL_SYSLOG_DIR`, `ICPANEL_ARCHIVE_DIR`, `ICPANEL_INTEGRITY_DIR`, `ICPANEL_BACKUP_DIR`, `ICPANEL_LOCAL_RADIUS_SECRET` (localhost RADIUS client for the self-test), `ICPANEL_SELFTEST_PASSWORD`. Tests use `icpanel.settings_test` (SQLite unless `ICPANEL_DB_ENGINE=postgresql`).
+
+## Django apps and owners
+
+| App | Owns |
+| --- | --- |
+| `core` | SiteSettings, Counter, AuditLog; login; Settings pages (company, tax, billing, notifications, cities/areas, port map, off-site, allow-list); Users; Audit Log; `seed_initial` |
+| `customers` | City, Area, Package, Customer, CustomerVersion, Service; customer screens; Packages screen |
+| `radius` | Nas (routers), radcheck/radreply/radacct/radpostauth; RADIUS sync, CoA/Disconnect, session hygiene; Online Users; router screens and MikroTik script |
+| `billing` | Tax engine, invoices, payments, billing cycle, invoice PDF |
+| `compliance` | PortAppMap, ArchiveJob; Annex-A/B, session history, router logs, archive, integrity, retention |
+| `nms` | DeviceMetric, Alert; dashboard (`/`), NMS screens, poller, notifications |
+| `helpdesk` | Ticket, TicketUpdate |
+
+## URL names (used by `core/templates/base.html`)
+
+`nms:dashboard` (/), `nms:status`, `customers:list`, `customers:packages`, `radius:online`, `radius:routers`, `billing:invoices`, `helpdesk:tickets`, `compliance:home`, `core:settings`, `core:users`, `core:audit`, `core:login`, `core:logout`.
+
+Templates extend `base.html` and fill `{% block title %}` and `{% block content %}`. Auto-refreshing elements send `hx-headers='{"X-Icpanel-Poll": "1"}'` so polling does not keep a session alive.
+
+## Shared Python API
+
+| Function | Purpose |
+| --- | --- |
+| `core.roles.role_required(*roles)`, `has_role(user, *roles)`; `ADMIN`, `OPERATOR`, `COMPLIANCE` | Access control (Admin passes everything) |
+| `core.audit.audit(request, action, obj=None, before=None, after=None, user=None)` | Audit row; secrets masked |
+| `core.counters.next_number(name)` | Gapless counter; call inside `transaction.atomic()` |
+| `core.models.SiteSettings.load()` | Settings row |
+| `customers.models.CustomerVersion.record(customer, user)`, `.at(customer_id, moment)` | Annex-B snapshot history |
+| `customers.models.ANNEX_B_COLUMNS` | Annex-B column order |
+| `radius.services.sync_service(service)` | Rewrite radcheck/radreply for one service (call in the same transaction as the change) |
+| `radius.services.disconnect(service)` | Disconnect-Request for the user's open sessions; returns True if the router acknowledged |
+| `radius.services.change_rate(service)` | CoA with the package rate; falls back to disconnect |
+| `radius.services.close_sessions_for_reboot(nas, boot_time)` → int | Close open radacct rows of a rebooted router (stop = boot time, cause `NAS-Reboot`) |
+| `radius.services.ensure_selftest_user()`, `radius.services.selftest()` → bool | RADIUS self-test user (`NAS-IP-Address == 127.0.0.1`) and a test login from localhost |
+| `billing.services.activate_service(service, user, extra_lines=())` → Invoice | First activation: status active, 30-day period, activation invoice; `extra_lines` = `(item_code, description, amount)` |
+| `billing.services.reactivate_service(service, user)` → Invoice | Voids a lapsed unpaid package invoice and starts a new period from now |
+| `billing.seed.seed_item_types()`, `compliance.seed.seed_port_map()` | Idempotent seed data, called by `seed_initial` |
+| `nms.alerts.open_alert(kind, severity, message, nas=None)`, `resolve_alert(kind, nas=None)` | Alerts; notifications are sent by the NMS poller |
+
+## Management commands (run by systemd)
+
+| Command | Schedule (unit) | App |
+| --- | --- | --- |
+| `seed_initial --company … --short-code … --city-code … --city-name … --admin-user … --admin-email … --router-name … --router-ip … --router-version …` (admin password from env `ICPANEL_ADMIN_PASSWORD`) | install.sh | core |
+| `billing_renewals` | hourly (`icpanel-billing.timer`) | billing |
+| `expire_services` | every 5 min (`icpanel-expiry.timer`) | billing |
+| `radius_hygiene` | every 5 min (`icpanel-expiry.timer`) | radius |
+| `helpdesk_autoclose` | every 5 min (`icpanel-expiry.timer`) | helpdesk |
+| `nms_poller` | always (`icpanel-nms.service`) | nms |
+| `icpanel_alert <kind> <warning\|critical> <message…>` and `icpanel_alert --resolve <kind>` | from shell scripts and `OnFailure=` | nms |
+| `run_jobs` | every minute (`icpanel-jobs.timer`) | compliance |
+| `integrity_run` | daily 00:30, **as root** (`icpanel-integrity.timer`) | compliance |
+| `retention_run` | daily 01:00 (`icpanel-retention.timer`) | compliance |
+| `render_mikrotik_script <router-name>` | install.sh (prints the `.rsc`) | radius |
+
+## Files written by the panel, read by root helpers
+
+`icpanel-nas-sync` (root, via sudoers, no arguments) reads routers with `SELECT name, ip FROM radius_nas WHERE is_active` and regenerates ufw rules, chrony `allow`, the nfcapd source list and restarts FreeRADIUS and nfcapd. The panel calls `sudo -n /usr/local/sbin/icpanel-nas-sync` after a router is added, edited or removed.
+
+## Data files
+
+| Path | Writer | Format |
+| --- | --- | --- |
+| `${ICPANEL_FLOW_DIR}/<router-ip>/YYYY/MM/DD/nfcapd.YYYYMMDDhhmm` | `icpanel-nfcapd.service` (`-S 1` sub-dirs, `-z=lz4`) | nfdump |
+| `/var/lib/icpanel/offsite.stamp` | `installer/offsite.sh` after a successful sync | empty; mtime = last good sync |
+| `${ICPANEL_SYSLOG_DIR}/<router-ip>/YYYY-MM-DD.log` → `.log.gz` after the day | rsyslog, gzip by `integrity_run` | RFC3164 lines prefixed by receive time `YYYY-MM-DDThh:mm:ss+05:00` |
+| `${ICPANEL_INTEGRITY_DIR}/manifest.log` | `integrity_run` | one JSON object per line, hash-chained |

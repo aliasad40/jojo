@@ -1,0 +1,63 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · {{ site.company_name }}</title>
+  <link rel="stylesheet" href="{% static 'vendor/bootstrap-5.3.9/bootstrap.min.css' %}">
+  <link rel="stylesheet" href="{% static 'css/panel.css' %}">
+</head>
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+{% if user.is_authenticated %}
+<nav class="navbar navbar-dark bg-dark px-3 sticky-top">
+  <button class="navbar-toggler d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar"
+          aria-controls="sidebar" aria-label="Menu"><span class="navbar-toggler-icon"></span></button>
+  <a class="navbar-brand d-flex align-items-center gap-2" href="{% url 'nms:dashboard' %}">
+    {% if site.logo %}<img src="{{ site.logo.url }}" alt="" height="28">{% endif %}
+    <span>{{ site.company_name }}</span>
+  </a>
+  <form method="post" action="{% url 'core:logout' %}" class="ms-auto">{% csrf_token %}
+    <span class="text-light small me-2">{{ user.get_username }}</span>
+    <button class="btn btn-outline-light btn-sm">Log out</button>
+  </form>
+</nav>
+<div class="container-fluid">
+  <div class="row">
+    <aside id="sidebar" class="offcanvas-md offcanvas-start col-md-3 col-lg-2 bg-body-tertiary p-0" tabindex="-1">
+      <div class="offcanvas-body d-md-block p-2">
+        <nav class="nav nav-pills flex-column gap-1">
+          {% with ns=request.resolver_match.namespace url=request.resolver_match.url_name %}
+          {% url 'nms:status' as u_nms %}{% url 'customers:list' as u_customers %}{% url 'customers:packages' as u_packages %}{% url 'radius:online' as u_online %}{% url 'billing:invoices' as u_billing %}{% url 'helpdesk:tickets' as u_helpdesk %}{% url 'compliance:home' as u_compliance %}
+          <a class="nav-link {% if url == 'dashboard' %}active{% endif %}" href="{% url 'nms:dashboard' %}">Dashboard</a>
+          {% if u_customers and is_operator or u_customers and is_compliance %}<a class="nav-link {% if ns == 'customers' and url != 'packages' %}active{% endif %}" href="{{ u_customers }}">Customers</a>{% endif %}
+          {% if is_admin and u_packages %}<a class="nav-link {% if url == 'packages' %}active{% endif %}" href="{{ u_packages }}">Packages</a>{% endif %}
+          {% if is_operator and u_online %}<a class="nav-link {% if url == 'online' %}active{% endif %}" href="{{ u_online }}">Online Users</a>{% endif %}
+          {% if is_operator and u_billing %}<a class="nav-link {% if ns == 'billing' %}active{% endif %}" href="{{ u_billing }}">Billing</a>{% endif %}
+          {% if is_operator and u_helpdesk %}<a class="nav-link {% if ns == 'helpdesk' %}active{% endif %}" href="{{ u_helpdesk }}">Helpdesk</a>{% endif %}
+          {% if is_compliance and u_compliance %}<a class="nav-link {% if ns == 'compliance' %}active{% endif %}" href="{{ u_compliance }}">Compliance</a>{% endif %}
+          {% if is_operator and u_nms %}<a class="nav-link {% if ns == 'nms' and url != 'dashboard' %}active{% endif %}" href="{{ u_nms }}">NMS</a>{% endif %}
+          {% if is_admin %}<a class="nav-link {% if ns == 'core' and url != 'users' and url != 'audit' or ns == 'radius' and url != 'online' %}active{% endif %}" href="{% url 'core:settings' %}">Settings</a>{% endif %}
+          {% if is_admin %}<a class="nav-link {% if url == 'users' %}active{% endif %}" href="{% url 'core:users' %}">Users</a>{% endif %}
+          {% if is_admin %}<a class="nav-link {% if url == 'audit' %}active{% endif %}" href="{% url 'core:audit' %}">Audit Log</a>{% endif %}
+          {% endwith %}
+        </nav>
+      </div>
+    </aside>
+    <main class="col-md-9 col-lg-10 p-3">
+      {% for message in messages %}
+      <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} alert-dismissible fade show" role="alert">
+        {{ message }}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+      {% endfor %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% else %}
+<main class="container py-5">{% block anonymous %}{% endblock %}</main>
+{% endif %}
+<script src="{% static 'vendor/bootstrap-5.3.9/bootstrap.bundle.min.js' %}"></script>
+<script src="{% static 'vendor/htmx-2.0.11/htmx.min.js' %}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

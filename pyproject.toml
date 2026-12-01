@@ -1,0 +1,27 @@
+[project]
+name = "icpanel"
+version = "0.1.0.dev0"
+requires-python = ">=3.12"
+license = "AGPL-3.0-only"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "icpanel.settings_test"
+pythonpath = ["app"]
+testpaths = ["app"]
+python_files = ["test_*.py", "tests.py"]
+
+[tool.ruff]
+line-length = 120
+src = ["app"]
+target-version = "py312"
+extend-exclude = ["app/*/migrations/*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "DJ"]
+# S603/S607: subprocess with fixed argv lists is how we call radclient, nfdump, systemctl.
+# DJ008: log/line tables do not need __str__.
+ignore = ["S603", "S607", "DJ008"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/*/tests/*" = ["S101", "S105", "S106"]
+"app/*/test_*.py" = ["S101", "S105", "S106"]

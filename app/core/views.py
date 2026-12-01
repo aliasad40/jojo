@@ -1,0 +1,317 @@
+import json
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import ProtectedError, Q
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from compliance.models import PortAppMap
+from core.audit import audit, snapshot
+from core.forms import (
+    AreaForm,
+    CityForm,
+    CompanyForm,
+    NotificationsForm,
+    OffsiteForm,
+    PortAppMapForm,
+    TaxBillingForm,
+    UserCreateForm,
+    UserEditForm,
+    UserPasswordForm,
+)
+from core.models import AuditLog, SiteSettings
+from core.roles import ADMIN, ALL_ROLES, role_required
+from core.utils import client_ip, run_nas_sync
+from customers.models import Area, City
+
+User = get_user_model()
+
+TABS = [
+    ("company", "Company & branding"),
+    ("tax", "Tax & billing"),
+    ("cities", "Cities & areas"),
+    ("routers", "Routers"),
+    ("notifications", "Notifications"),
+    ("portmap", "Port-to-app map"),
+    ("offsite", "Off-site & allow-list"),
+    ("backup", "Backup status"),
+]
+SETTINGS_FORMS = {
+    "company": CompanyForm,
+    "tax": TaxBillingForm,
+    "notifications": NotificationsForm,
+    "offsite": OffsiteForm,
+}
+
+# Simple CRUD lists shown inside Settings tabs: kind -> (model, form, tab)
+CRUD = {
+    "city": (City, CityForm, "cities"),
+    "area": (Area, AreaForm, "cities"),
+    "port": (PortAppMap, PortAppMapForm, "portmap"),
+}
+
+OFFSITE_STAMP = Path("/var/lib/icpanel/offsite.stamp")
+BACKUP_KEY_FILE = Path("/root/icpanel-backup-key.txt")
+USER_FIELDS = ["username", "first_name", "email", "is_active", "is_superuser", "groups"]
+
+
+def _settings_snapshot(site):
+    return snapshot(site, [f.name for f in site._meta.fields if f.name != "id"])
+
+
+def _mtime(path):
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, tz=UTC)
+    except OSError:
+        return None
+
+
+def backup_status():
+    """Newest backup file, last off-site sync and whether the backup private key is still on the server."""
+    newest = None
+    try:
+        for entry in Path(settings.ICPANEL_BACKUP_DIR).iterdir():
+            mtime = _mtime(entry) if entry.is_file() else None
+            if mtime and (newest is None or mtime > newest):
+                newest = mtime
+    except OSError:
+        pass
+    try:
+        key_present = BACKUP_KEY_FILE.exists()
+    except OSError:  # /root not readable by the panel user: unknown
+        key_present = None
+    return {"last_backup": newest, "last_offsite": _mtime(OFFSITE_STAMP), "key_present": key_present}
+
+
+@role_required(ADMIN)
+def settings_view(request):
+    tab = request.GET.get("tab", "company")
+    if tab not in dict(TABS):
+        tab = "company"
+    site = SiteSettings.load()
+    ctx = {"tabs": TABS, "tab": tab, "site_obj": site}
+    form_class = SETTINGS_FORMS.get(tab)
+    if form_class:
+        kwargs = {"client_ip": client_ip(request)} if tab == "offsite" else {}
+        if request.method == "POST":
+            before = _settings_snapshot(site)
+            form = form_class(request.POST, request.FILES, instance=site, **kwargs)
+            if form.is_valid():
+                with transaction.atomic():
+                    site = form.save()
+                    audit(request, f"settings.{tab}", site, before, _settings_snapshot(site))
+                messages.success(request, "Settings saved.")
+                if tab == "offsite" and "admin_allow_list" in form.changed_data:
+                    ok, msg = run_nas_sync()
+                    (messages.success if ok else messages.warning)(request, msg)
+                return redirect(f"{reverse('core:settings')}?tab={tab}")
+        else:
+            form = form_class(instance=site, **kwargs)
+        ctx["form"] = form
+    elif request.method == "POST":
+        raise Http404
+    if tab == "cities":
+        ctx["cities"] = City.objects.prefetch_related("areas")
+    elif tab == "portmap":
+        ctx["ports"] = PortAppMap.objects.all()
+    elif tab == "backup":
+        status = backup_status()
+        now = timezone.now()
+        status["backup_stale"] = not status["last_backup"] or now - status["last_backup"] > timedelta(
+            hours=site.rule("backup_stale_hours")
+        )
+        offsite_limit = timedelta(hours=site.rule("offsite_stale_hours"))
+        status["offsite_stale"] = bool(site.offsite_target) and (
+            not status["last_offsite"] or now - status["last_offsite"] > offsite_limit
+        )
+        ctx["backup"] = status
+    return render(request, "core/settings.html", ctx)
+
+
+def _crud(kind):
+    if kind not in CRUD:
+        raise Http404
+    return CRUD[kind]
+
+
+@role_required(ADMIN)
+def crud_edit(request, kind, pk=None):
+    model, form_class, tab = _crud(kind)
+    obj = get_object_or_404(model, pk=pk) if pk else None
+    before = snapshot(obj) if obj else None
+    initial = {"city": request.GET.get("city")} if kind == "area" and not obj else None
+    form = form_class(request.POST or None, instance=obj, initial=initial)
+    back = f"{reverse('core:settings')}?tab={tab}"
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            obj = form.save()
+            audit(request, f"{model._meta.model_name}.{'update' if before else 'create'}", obj, before, snapshot(obj))
+        messages.success(request, f"Saved {obj}.")
+        return redirect(back)
+    title = f"{'Edit' if obj else 'Add'} {model._meta.verbose_name}"
+    return render(request, "core/form.html", {"form": form, "title": title, "back": back})
+
+
+@role_required(ADMIN)
+@require_POST
+def crud_delete(request, kind, pk):
+    model, _, tab = _crud(kind)
+    obj = get_object_or_404(model, pk=pk)
+    before, label = snapshot(obj), str(obj)
+    try:
+        with transaction.atomic():
+            obj.delete()
+            name = model._meta.model_name
+            audit(request, f"{name}.delete", before=before, object_type=model._meta.label, object_id=pk)
+    except ProtectedError:
+        messages.error(request, f"Cannot delete {label}: it is in use.")
+    else:
+        messages.success(request, f"Deleted {label}.")
+    return redirect(f"{reverse('core:settings')}?tab={tab}")
+
+
+# ---- Users -------------------------------------------------------------------------------------------------------
+
+
+def _active_admins():
+    return User.objects.filter(is_active=True).filter(Q(is_superuser=True) | Q(groups__name=ADMIN)).distinct()
+
+
+def role_of(user):
+    if user.is_superuser:
+        return ADMIN
+    names = {g.name for g in user.groups.all()}
+    return next((r for r in ALL_ROLES if r in names), "")
+
+
+def is_last_admin(user):
+    return user.is_active and role_of(user) == ADMIN and not _active_admins().exclude(pk=user.pk).exists()
+
+
+def set_role(user, role):
+    user.groups.remove(*Group.objects.filter(name__in=ALL_ROLES))
+    user.groups.add(Group.objects.get_or_create(name=role)[0])
+    if role != ADMIN and user.is_superuser:
+        user.is_superuser = False
+        user.save(update_fields=["is_superuser"])
+
+
+def _user_snapshot(user):
+    return snapshot(user, USER_FIELDS)
+
+
+@role_required(ADMIN)
+def users(request):
+    rows = User.objects.prefetch_related("groups").order_by("username")
+    return render(request, "core/users.html", {"rows": [(u, role_of(u)) for u in rows]})
+
+
+@role_required(ADMIN)
+def user_new(request):
+    form = UserCreateForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            user = form.save()
+            set_role(user, form.cleaned_data["role"])
+            audit(request, "user.create", user, after=_user_snapshot(user))
+        messages.success(request, f"User {user.username} created.")
+        return redirect("core:users")
+    return render(request, "core/form.html", {"form": form, "title": "Add user", "back": reverse("core:users")})
+
+
+@role_required(ADMIN)
+def user_edit(request, pk):
+    user = get_object_or_404(User, pk=pk)
+    form = UserEditForm(request.POST or None, instance=user, initial={"role": role_of(user)})
+    if request.method == "POST" and form.is_valid():
+        role = form.cleaned_data["role"]
+        if role != role_of(user) and user == request.user:
+            form.add_error("role", "You cannot change your own role.")
+        elif role != ADMIN and is_last_admin(user):
+            form.add_error("role", "This is the last active Admin.")
+        else:
+            before = _user_snapshot(user)
+            with transaction.atomic():
+                user = form.save()
+                set_role(user, role)
+                audit(request, "user.update", user, before, _user_snapshot(user))
+            messages.success(request, f"User {user.username} saved.")
+            return redirect("core:users")
+    title = f"Edit user {user.username}"
+    return render(request, "core/form.html", {"form": form, "title": title, "back": reverse("core:users")})
+
+
+@role_required(ADMIN)
+@require_POST
+def user_toggle(request, pk):
+    user = get_object_or_404(User, pk=pk)
+    if user == request.user:
+        messages.error(request, "You cannot deactivate yourself.")
+    elif is_last_admin(user):
+        messages.error(request, "You cannot deactivate the last active Admin.")
+    else:
+        before = _user_snapshot(user)
+        user.is_active = not user.is_active
+        with transaction.atomic():
+            user.save(update_fields=["is_active"])
+            audit(request, "user.activate" if user.is_active else "user.deactivate", user, before, _user_snapshot(user))
+        messages.success(request, f"User {user.username} {'activated' if user.is_active else 'deactivated'}.")
+    return redirect("core:users")
+
+
+@role_required(ADMIN)
+def user_password(request, pk):
+    user = get_object_or_404(User, pk=pk)
+    form = UserPasswordForm(user, request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            form.save()
+            audit(request, "user.password_reset", user)
+        messages.success(request, f"Password for {user.username} changed.")
+        return redirect("core:users")
+    title = f"Reset password for {user.username}"
+    return render(request, "core/form.html", {"form": form, "title": title, "back": reverse("core:users")})
+
+
+# ---- Audit log ---------------------------------------------------------------------------------------------------
+
+
+def _parse_date(value):
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+
+
+@role_required(ADMIN)
+def audit_log(request):
+    g = request.GET
+    rows = AuditLog.objects.all()
+    if g.get("user"):
+        rows = rows.filter(username__icontains=g["user"].strip())
+    if g.get("action"):
+        rows = rows.filter(action__icontains=g["action"].strip())
+    if g.get("object_type"):
+        rows = rows.filter(object_type__icontains=g["object_type"].strip())
+    if d := _parse_date(g.get("date_from")):
+        rows = rows.filter(at__date__gte=d)
+    if d := _parse_date(g.get("date_to")):
+        rows = rows.filter(at__date__lte=d)
+    page = Paginator(rows, 50).get_page(g.get("page"))
+    for row in page:
+        row.before_json = "" if row.before is None else json.dumps(row.before, indent=2, ensure_ascii=False)
+        row.after_json = "" if row.after is None else json.dumps(row.after, indent=2, ensure_ascii=False)
+    query = g.copy()
+    query.pop("page", None)
+    return render(request, "core/audit.html", {"page": page, "f": g, "query": query.urlencode()})
+

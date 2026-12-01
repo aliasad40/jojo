@@ -1,0 +1,26 @@
+# shellcheck shell=bash
+# Step 3: icpanel system user and directories (design "Paths on disk").
+
+step_system() {
+  log "Step 3/15: icpanel user and directories"
+  if ! id -u icpanel > /dev/null 2>&1; then
+    useradd --system --home-dir "${DATA_DIR}" --no-create-home --shell /usr/sbin/nologin icpanel
+  fi
+  # Code is root-owned and read-only for the panel user.
+  install -d -m 0755 -o root -g root "${ICPANEL_HOME}" "${ICPANEL_HOME}/bin" "${DATA_DIR}" /var/log/icpanel
+  install -d -m 0750 -o root -g icpanel "${ICPANEL_ETC}" "${BACKUP_DIR}" "${INTEGRITY_DIR}"
+  install -d -m 0755 -o icpanel -g icpanel "${STATIC_DIR}" "${MEDIA_DIR}" "${MEDIA_DIR}/branding"
+  install -d -m 0750 -o icpanel -g icpanel "${FLOW_DIR}" "${ARCHIVE_DIR}"
+  # uninstall.sh --purge uses this as the start of the data an Archive Export must cover.
+  [[ -s ${ICPANEL_ETC}/installed-on ]] || date +%F > "${ICPANEL_ETC}/installed-on"
+  install_units icpanel-alert@.service
+}
+
+# Copy unit files from deploy/systemd and reload systemd.
+install_units() {
+  local unit
+  for unit in "$@"; do
+    render "${ROOT_DIR}/deploy/systemd/${unit}" "/etc/systemd/system/${unit}" 0644 root:root
+  done
+  systemctl daemon-reload
+}

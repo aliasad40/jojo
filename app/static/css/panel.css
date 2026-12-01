@@ -1,0 +1,8 @@
+/* Small additions on top of Bootstrap. */
+body { background: #f6f7f9; }
+#sidebar .nav-link { color: #212529; }
+#sidebar .nav-link.active { color: #fff; }
+@media (min-width: 768px) { #sidebar { min-height: calc(100vh - 56px); } }
+.table td, .table th { vertical-align: middle; }
+.tile .value { font-size: 1.75rem; font-weight: 600; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

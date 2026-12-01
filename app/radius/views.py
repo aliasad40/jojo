@@ -1,0 +1,129 @@
+import secrets
+import string
+
+from django.contrib import messages
+from django.db import transaction
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.http import content_disposition_header
+from django.views.decorators.http import require_POST
+
+from core.audit import audit
+from core.roles import ADMIN, OPERATOR, role_required
+from core.utils import run_nas_sync
+from customers.models import Service
+from radius.forms import NasForm
+from radius.models import Nas, RadAcct
+from radius.services import SELFTEST_USER, disconnect_session, render_mikrotik_script
+
+
+def _random(length=24):
+    return "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(length))
+
+
+def _nas_state(nas):
+    return {"name": nas.name, "ip": nas.ip, "routeros_version": nas.routeros_version,
+            "annex_a_source": nas.annex_a_source, "api_user": nas.api_user, "api_port": nas.api_port,
+            "api_tls": nas.api_tls, "is_active": nas.is_active}
+
+
+def _nas_sync(request):
+    ok, msg = run_nas_sync()
+    if not ok:
+        messages.warning(request, f"Saved, but FreeRADIUS/firewall were not refreshed. {msg}")
+
+
+# ---- Online Users ----
+
+
+@role_required(OPERATOR)
+def online(request):
+    rows = list(
+        RadAcct.objects.filter(acctstoptime__isnull=True).exclude(username=SELFTEST_USER).order_by("username")
+    )
+    services = {
+        s.pppoe_username: s
+        for s in Service.objects.filter(pppoe_username__in=[r.username for r in rows]).select_related("customer")
+    }
+    routers = dict(Nas.objects.values_list("ip", "name"))
+    now = timezone.now()
+    for row in rows:
+        row.service = services.get(row.username)
+        row.router = routers.get(row.nasipaddress, row.nasipaddress)
+        row.uptime = now - row.acctstarttime if row.acctstarttime else None
+        row.total_bytes = (row.acctinputoctets or 0) + (row.acctoutputoctets or 0)
+    template = "radius/_online_rows.html" if request.headers.get("HX-Request") else "radius/online.html"
+    return render(request, template, {"rows": rows})
+
+
+@require_POST
+@role_required(OPERATOR)
+def online_disconnect(request, pk):
+    row = get_object_or_404(RadAcct, pk=pk, acctstoptime__isnull=True)
+    service = Service.objects.filter(pppoe_username=row.username).select_related("nas").first()
+    ok = disconnect_session(row, service.nas if service else None)
+    audit(request, "session.disconnect", object_type="radius.RadAcct", object_id=row.pk,
+          after={"username": row.username, "nas": row.nasipaddress, "acked": ok})
+    if ok:
+        messages.success(request, f"Disconnected {row.username}.")
+    else:
+        messages.warning(request, f"Disconnect sent for {row.username}, but the router did not confirm it.")
+    return redirect("radius:online")
+
+
+# ---- Routers (Admin, under Settings) ----
+
+
+@role_required(ADMIN)
+def router_list(request):
+    routers = Nas.objects.all()
+    in_use = set(Service.objects.values_list("nas_id", flat=True).distinct())
+    for nas in routers:
+        nas.in_use = nas.pk in in_use
+    return render(request, "radius/routers.html", {"routers": routers})
+
+
+@role_required(ADMIN)
+def router_edit(request, pk=None):
+    nas = get_object_or_404(Nas, pk=pk) if pk else Nas()
+    before = _nas_state(nas) if pk else None
+    form = NasForm(request.POST or None, instance=nas)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
+            nas = form.save(commit=False)
+            if not pk:
+                nas.radius_secret = _random()
+                nas.api_password = _random()
+            nas.save()
+            audit(request, "nas.update" if pk else "nas.create", obj=nas, before=before, after=_nas_state(nas))
+        _nas_sync(request)
+        messages.success(request, f"Router {nas.name} saved.")
+        return redirect("radius:routers")
+    return render(request, "radius/router_form.html", {"form": form, "nas": nas})
+
+
+@role_required(ADMIN)
+def router_delete(request, pk):
+    nas = get_object_or_404(Nas, pk=pk)
+    if Service.objects.filter(nas=nas).exists():
+        messages.error(request, f"Router {nas.name} has services and cannot be deleted.")
+        return redirect("radius:routers")
+    if request.method == "POST":
+        with transaction.atomic():
+            audit(request, "nas.delete", obj=nas, before=_nas_state(nas))
+            nas.delete()
+        _nas_sync(request)
+        messages.success(request, f"Router {nas.name} deleted.")
+        return redirect("radius:routers")
+    return render(request, "radius/router_delete.html", {"nas": nas})
+
+
+@role_required(ADMIN)
+def router_script(request, pk):
+    nas = get_object_or_404(Nas, pk=pk)
+    audit(request, "nas.script_download", obj=nas)
+    response = HttpResponse(render_mikrotik_script(nas), content_type="text/plain; charset=utf-8")
+    response["Content-Disposition"] = content_disposition_header(True, f"icpanel-{nas.name}.rsc")
+    response["Cache-Control"] = "no-store"
+    return response

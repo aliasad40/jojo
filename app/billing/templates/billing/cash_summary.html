@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Daily cash{% endblock %}
+{% block content %}
+<h1 class="h4">Billing</h1>
+{% include "billing/_nav.html" %}
+<form method="get" class="row g-2 mb-3">
+  <div class="col-8 col-md-3"><input type="date" name="date" value="{{ day|date:'Y-m-d' }}" class="form-control" aria-label="Date"></div>
+  <div class="col-4 col-md-1"><button class="btn btn-primary w-100">Show</button></div>
+</form>
+<p class="fs-5">{{ day|date:"d M Y" }}: <strong>{{ total }}</strong> from {{ count }} payment{{ count|pluralize }}</p>
+<div class="row g-3">
+  <div class="col-12 col-md-6">
+    <h2 class="h6">By method</h2>
+    <table class="table table-sm">
+      <thead><tr><th>Method</th><th class="text-end">Payments</th><th class="text-end">Amount</th></tr></thead>
+      <tbody>{% for row in by_method %}<tr><td>{{ row.label }}</td><td class="text-end">{{ row.count }}</td><td class="text-end">{{ row.total }}</td></tr>{% empty %}<tr><td colspan="3" class="text-muted">None.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="col-12 col-md-6">
+    <h2 class="h6">By user</h2>
+    <table class="table table-sm">
+      <thead><tr><th>User</th><th class="text-end">Payments</th><th class="text-end">Amount</th></tr></thead>
+      <tbody>{% for row in by_user %}<tr><td>{{ row.received_by__username|default:"-" }}</td><td class="text-end">{{ row.count }}</td><td class="text-end">{{ row.total }}</td></tr>{% empty %}<tr><td colspan="3" class="text-muted">None.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

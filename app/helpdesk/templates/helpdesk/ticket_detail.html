@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ ticket.number }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <h1 class="h4 mb-0 me-auto">Ticket <span class="font-monospace">{{ ticket.number }}</span></h1>
+  <a class="btn btn-outline-secondary btn-sm" href="{% url 'helpdesk:tickets' %}">All tickets</a>
+</div>
+<div class="row g-3">
+  <div class="col-12 col-lg-5">
+    <div class="card"><div class="card-body">
+      <h2 class="h6">{{ ticket.subject }}</h2>
+      <dl class="row small mb-0">
+        <dt class="col-5">Status</dt><dd class="col-7">{{ ticket.get_status_display }}</dd>
+        <dt class="col-5">Category</dt><dd class="col-7">{{ ticket.get_category_display }}</dd>
+        <dt class="col-5">Priority</dt><dd class="col-7">{{ ticket.get_priority_display }}</dd>
+        <dt class="col-5">Customer</dt><dd class="col-7">{% if ticket.customer %}{{ ticket.customer.customer_id }} {{ ticket.customer.name }}{% else %}-{% endif %}</dd>
+        <dt class="col-5">Assigned to</dt><dd class="col-7">{{ ticket.assigned_to.get_username|default:"-" }}</dd>
+        <dt class="col-5">Created</dt><dd class="col-7">{{ ticket.created_at|date:"Y-m-d H:i" }} by {{ ticket.created_by.get_username|default:"-" }}</dd>
+        <dt class="col-5">First response</dt><dd class="col-7">{{ ticket.first_response_at|date:"Y-m-d H:i"|default:"-" }}</dd>
+        <dt class="col-5">Resolved</dt><dd class="col-7">{{ ticket.resolved_at|date:"Y-m-d H:i"|default:"-" }}</dd>
+        <dt class="col-5">Closed</dt><dd class="col-7">{{ ticket.closed_at|date:"Y-m-d H:i"|default:"-" }}</dd>
+      </dl>
+      {% if ticket.description %}<hr><p class="mb-0" style="white-space: pre-line">{{ ticket.description }}</p>{% endif %}
+    </div></div>
+    {% if form %}
+    <form method="post" class="card card-body mt-3">{% csrf_token %}
+      <h2 class="h6">Update</h2>
+      {% include "core/_fields.html" %}
+      <div><button class="btn btn-primary">Save update</button></div>
+    </form>
+    {% endif %}
+  </div>
+  <div class="col-12 col-lg-7">
+    <h2 class="h6">Timeline</h2>
+    <ul class="list-group">
+      {% for u in timeline %}
+      <li class="list-group-item">
+        <div class="small text-body-secondary">{{ u.created_at|date:"Y-m-d H:i" }} · {{ u.author.get_username|default:"system" }}{% if u.status_change %} · <strong>{{ u.status_change }}</strong>{% endif %}</div>
+        {% if u.note %}<div style="white-space: pre-line">{{ u.note }}</div>{% endif %}
+      </li>
+      {% empty %}<li class="list-group-item text-body-secondary">No updates yet.</li>{% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

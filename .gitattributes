@@ -1,0 +1,7 @@
+# Shell scripts and configs must keep LF, or bash on the server fails with "\r: command not found".
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.pdf binary
+*.woff2 binary

@@ -1,0 +1,11 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel 400-day retention (daily 01:00) (timer)
+
+[Timer]
+OnCalendar=*-*-* 01:00:00
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

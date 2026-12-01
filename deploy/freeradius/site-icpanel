@@ -1,0 +1,58 @@
+# Managed by icpanel install.sh. Installed as sites-available/icpanel; replaces "default" and "inner-tunnel".
+# PPPoE from MikroTik: PAP, CHAP or MS-CHAP against radcheck (Cleartext-Password), replies from radreply.
+server icpanel {
+	listen {
+		type = auth
+		ipaddr = *
+		port = 0
+	}
+
+	listen {
+		type = acct
+		ipaddr = *
+		port = 0
+	}
+
+	authorize {
+		preprocess
+		chap
+		mschap
+		sql
+		pap
+	}
+
+	authenticate {
+		Auth-Type PAP {
+			pap
+		}
+		Auth-Type CHAP {
+			chap
+		}
+		Auth-Type MS-CHAP {
+			mschap
+		}
+	}
+
+	preacct {
+		preprocess
+		acct_unique
+	}
+
+	accounting {
+		sql
+		attr_filter.accounting_response
+	}
+
+	# Simultaneous-Use (radcheck) is checked here through simul_count_query.
+	session {
+		sql
+	}
+
+	post-auth {
+		sql
+		Post-Auth-Type REJECT {
+			sql
+			attr_filter.access_reject
+		}
+	}
+}

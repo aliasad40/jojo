@@ -1,0 +1,11 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel encrypted backup (daily 02:00, root) (timer)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

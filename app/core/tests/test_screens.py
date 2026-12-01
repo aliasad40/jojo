@@ -1,0 +1,332 @@
+import io
+import os
+import sys
+from unittest import mock
+
+import pytest
+from django.contrib.auth.models import Group, User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import CommandError, call_command
+from django.urls import reverse
+from PIL import Image
+
+from compliance.models import PortAppMap
+from core import views as core_views
+from core.crypto import decrypt
+from core.models import AuditLog, SiteSettings
+from core.roles import ADMIN, OPERATOR
+from customers.models import Area, City, Package
+
+SETTINGS = reverse("core:settings")
+
+
+def make_user(username, role, superuser=False):
+    user = User.objects.create_user(username, f"{username}@example.com", "Str0ng-pass-123", is_superuser=superuser)
+    user.groups.add(Group.objects.get(name=role))
+    return user
+
+
+@pytest.fixture
+def admin(db):
+    return make_user("boss", ADMIN)
+
+
+@pytest.fixture
+def admin_client(client, admin):
+    client.force_login(admin)
+    return client
+
+
+def image_file(fmt, size=(20, 20), noise=False, name="x"):
+    img = Image.frombytes("RGB", size, os.urandom(size[0] * size[1] * 3)) if noise else Image.new("RGB", size, "red")
+    buf = io.BytesIO()
+    img.save(buf, fmt)
+    return SimpleUploadedFile(f"{name}.{fmt.lower()}", buf.getvalue(), content_type=f"image/{fmt.lower()}")
+
+
+def company_data(**extra):
+    return {"company_name": "XYZ Networks", "short_code": "xyz", "prov_tax_authority": "PRA", **extra}
+
+
+# ---- access -------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_operator_cannot_open_admin_screens(client):
+    client.force_login(make_user("op", OPERATOR))
+    for name in ("core:settings", "core:users", "core:audit"):
+        assert client.get(reverse(name)).status_code == 403
+
+
+@pytest.mark.django_db
+def test_admin_opens_every_settings_tab(admin_client):
+    for tab, _ in core_views.TABS:
+        assert admin_client.get(SETTINGS, {"tab": tab}).status_code == 200, tab
+
+
+# ---- settings validation ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("code", ["XYZ", "x", "abcdefg", "ab1"])
+def test_short_code_rejected(admin_client, code):
+    r = admin_client.post(f"{SETTINGS}?tab=company", company_data(short_code=code))
+    assert r.status_code == 200 and "short_code" in r.context["form"].errors
+
+
+@pytest.mark.django_db
+def test_company_save_is_audited(admin_client):
+    r = admin_client.post(f"{SETTINGS}?tab=company", company_data(ntn="1234567-8"))
+    assert r.status_code == 302
+    assert SiteSettings.load().short_code == "xyz"
+    row = AuditLog.objects.get(action="settings.company")
+    assert row.before["company_name"] == "My ISP" and row.after["company_name"] == "XYZ Networks"
+
+
+@pytest.mark.django_db
+def test_logo_type_and_size(admin_client):
+    r = admin_client.post(f"{SETTINGS}?tab=company", company_data(logo=image_file("GIF")))
+    assert "logo" in r.context["form"].errors
+    big = image_file("PNG", size=(700, 700), noise=True)
+    assert big.size > 1024 * 1024
+    r = admin_client.post(f"{SETTINGS}?tab=company", company_data(logo=big))
+    assert "1 MB" in str(r.context["form"].errors["logo"])
+    r = admin_client.post(f"{SETTINGS}?tab=company", company_data(logo=image_file("PNG", name="evil")))
+    assert r.status_code == 302
+    assert SiteSettings.load().logo.name.startswith("branding/logo") and SiteSettings.load().logo.name.endswith(".png")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "allow_list,error",
+    [
+        ("10.0.0.300", "Not a valid"),
+        ("10.0.0.5/24", "Not a valid"),  # host bits set
+        ("203.0.113.0/28", "lock yourself out"),  # test client is 127.0.0.1
+    ],
+)
+def test_allow_list_rejected(admin_client, allow_list, error):
+    r = admin_client.post(f"{SETTINGS}?tab=offsite", {"offsite_target": "", "admin_allow_list": allow_list})
+    assert error in str(r.context["form"].errors["admin_allow_list"])
+
+
+@pytest.mark.django_db
+def test_allow_list_saved_and_nas_sync_runs(admin_client):
+    with mock.patch.object(core_views, "run_nas_sync", return_value=(False, "sync failed")) as sync:
+        r = admin_client.post(
+            f"{SETTINGS}?tab=offsite",
+            {"offsite_target": "bk@vault.example.com:/srv/icpanel", "admin_allow_list": "127.0.0.1\n203.0.113.0/28\n"},
+            follow=True,
+        )
+    sync.assert_called_once()
+    assert SiteSettings.load().admin_allow_list == "127.0.0.1\n203.0.113.0/28"
+    assert any(m.level_tag == "warning" and "sync failed" in m.message for m in r.context["messages"])
+    with mock.patch.object(core_views, "run_nas_sync") as sync:  # unchanged list: no firewall reload
+        admin_client.post(
+            f"{SETTINGS}?tab=offsite", {"offsite_target": "", "admin_allow_list": "127.0.0.1\n203.0.113.0/28"}
+        )
+    sync.assert_not_called()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("target", ["-e sh@host:/x", "host:/x", "user@host", "user@host:/x;rm"])
+def test_offsite_target_rejected(admin_client, target):
+    r = admin_client.post(f"{SETTINGS}?tab=offsite", {"offsite_target": target, "admin_allow_list": ""})
+    assert "offsite_target" in r.context["form"].errors
+
+
+def notif_data(**extra):
+    data = {"smtp_port": 587, "smtp_tls": "on", "telegram_chat_id": "-100123"}
+    data.update({f"rule_{k}": v for k, v in SiteSettings().alert_rules.items()})
+    data.update(extra)
+    return data
+
+
+@pytest.mark.django_db
+def test_secrets_write_only_and_encrypted(admin_client):
+    data = notif_data(telegram_bot_token="123:SECRET", rule_high_cpu_percent=90)
+    r = admin_client.post(f"{SETTINGS}?tab=notifications", data)
+    assert r.status_code == 302
+    site = SiteSettings.load()
+    assert "SECRET" not in site.telegram_bot_token_enc and decrypt(site.telegram_bot_token_enc) == "123:SECRET"
+    assert site.rule("high_cpu_percent") == 90
+    page = admin_client.get(SETTINGS, {"tab": "notifications"}).content.decode()
+    assert "SECRET" not in page and "Telegram token: <strong>set" in page
+    assert "SECRET" not in str(AuditLog.objects.get(action="settings.notifications").after)
+    admin_client.post(f"{SETTINGS}?tab=notifications", notif_data())  # empty field keeps the token
+    assert SiteSettings.load().telegram_bot_token == "123:SECRET"
+    admin_client.post(f"{SETTINGS}?tab=notifications", notif_data(clear_telegram_bot_token="on"))
+    assert SiteSettings.load().telegram_bot_token_enc == ""
+
+
+@pytest.mark.django_db
+def test_alert_rule_percent_bounds(admin_client):
+    r = admin_client.post(f"{SETTINGS}?tab=notifications", notif_data(rule_disk_warning_percent=150))
+    assert "rule_disk_warning_percent" in r.context["form"].errors
+
+
+@pytest.mark.django_db
+def test_city_code_and_protected_delete(admin_client):
+    admin_client.post(reverse("core:crud_new", args=["city"]), {"code": "fsd", "name": "Faisalabad"})
+    city = City.objects.get(code="FSD")
+    r = admin_client.post(reverse("core:crud_new", args=["city"]), {"code": "F1", "name": "Bad"})
+    assert "code" in r.context["form"].errors
+    Area.objects.create(city=city, name="Main")
+    admin_client.post(reverse("core:crud_delete", args=["city", city.pk]))
+    assert City.objects.filter(pk=city.pk).exists()
+    assert AuditLog.objects.filter(action="city.create").exists()
+
+
+@pytest.mark.django_db
+def test_port_map_crud(admin_client):
+    admin_client.post(reverse("core:crud_new", args=["port"]), {"protocol": "tcp", "port": 8291, "label": "Winbox"})
+    port = PortAppMap.objects.get(port=8291)
+    r = admin_client.post(reverse("core:crud_new", args=["port"]), {"protocol": "tcp", "port": 70000, "label": "x"})
+    assert "port" in r.context["form"].errors
+    admin_client.post(reverse("core:crud_delete", args=["port", port.pk]))
+    assert not PortAppMap.objects.filter(pk=port.pk).exists()
+    assert AuditLog.objects.filter(action="portappmap.delete", object_id=str(port.pk)).exists()
+
+
+@pytest.mark.django_db
+def test_backup_status(tmp_path, settings, monkeypatch):
+    settings.ICPANEL_BACKUP_DIR = tmp_path
+    (tmp_path / "db-2026-12-01.age").write_text("x")
+    key = tmp_path / "key.txt"
+    key.write_text("k")
+    monkeypatch.setattr(core_views, "BACKUP_KEY_FILE", key)
+    monkeypatch.setattr(core_views, "OFFSITE_STAMP", tmp_path / "missing.stamp")
+    status = core_views.backup_status()
+    assert status["last_backup"] is not None and status["last_offsite"] is None and status["key_present"] is True
+
+
+# ---- users --------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_create_user_with_role_and_validators(admin_client):
+    data = {"username": "ali", "first_name": "Ali", "email": "ali@example.com", "role": OPERATOR}
+    r = admin_client.post(reverse("core:user_new"), {**data, "password1": "short", "password2": "short"})
+    assert "password2" in r.context["form"].errors
+    admin_client.post(reverse("core:user_new"), {**data, "password1": "Long-enough-99", "password2": "Long-enough-99"})
+    user = User.objects.get(username="ali")
+    assert list(user.groups.values_list("name", flat=True)) == [OPERATOR]
+    row = AuditLog.objects.get(action="user.create")
+    assert "Long-enough" not in str(row.after)
+
+
+@pytest.mark.django_db
+def test_last_admin_protection(admin_client, admin):
+    assert core_views.is_last_admin(admin)
+    admin_client.post(reverse("core:user_toggle", args=[admin.pk]))
+    admin.refresh_from_db()
+    assert admin.is_active
+    r = admin_client.post(reverse("core:user_edit", args=[admin.pk]), {"first_name": "", "email": "", "role": OPERATOR})
+    assert "role" in r.context["form"].errors
+    other = make_user("second", ADMIN, superuser=True)
+    assert not core_views.is_last_admin(admin)
+    admin_client.post(reverse("core:user_edit", args=[other.pk]), {"first_name": "", "email": "", "role": OPERATOR})
+    other.refresh_from_db()
+    assert not other.is_superuser and list(other.groups.values_list("name", flat=True)) == [OPERATOR]
+    admin_client.post(reverse("core:user_toggle", args=[other.pk]))
+    other.refresh_from_db()
+    assert not other.is_active and AuditLog.objects.filter(action="user.deactivate").exists()
+
+
+@pytest.mark.django_db
+def test_reset_password(admin_client):
+    op = make_user("op", OPERATOR)
+    pw = "Brand-new-pass-42"
+    admin_client.post(reverse("core:user_password", args=[op.pk]), {"new_password1": pw, "new_password2": pw})
+    op.refresh_from_db()
+    assert op.check_password(pw)
+    assert AuditLog.objects.filter(action="user.password_reset", object_id=str(op.pk)).exists()
+
+
+# ---- audit log & login -------------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_audit_log_filters_and_pretty_json(admin_client):
+    AuditLog.objects.create(username="boss", action="customer.update", object_type="customers.Customer",
+                            before={"name": "A"}, after={"name": "B"})  # fmt: skip
+    r = admin_client.get(reverse("core:audit"), {"action": "customer", "user": "boss"})
+    assert r.status_code == 200 and len(r.context["page"]) == 1
+    assert '&quot;name&quot;: &quot;B&quot;' in r.content.decode()
+    assert len(admin_client.get(reverse("core:audit"), {"action": "nothing"}).context["page"]) == 0
+
+
+@pytest.mark.django_db
+def test_login_and_failure_are_audited(client):
+    make_user("staff1", OPERATOR)
+    client.post(reverse("core:login"), {"username": "staff1", "password": "wrong-password-1"})
+    row = AuditLog.objects.get(action="auth.login_failed")
+    assert row.after == {"username": "staff1"} and row.ip == "127.0.0.1"
+    assert "wrong-password" not in str(list(AuditLog.objects.values()))
+    client.post(reverse("core:login"), {"username": "staff1", "password": "Str0ng-pass-123"})
+    assert AuditLog.objects.filter(action="auth.login", username="staff1").exists()
+    client.post(reverse("core:logout"))
+    assert AuditLog.objects.filter(action="auth.logout", username="staff1").exists()
+
+
+@pytest.mark.django_db
+def test_lockout_shows_locked_page(client, settings):
+    settings.AXES_LOCKOUT_TEMPLATE = "registration/locked.html"
+    make_user("staff2", OPERATOR)
+    for _ in range(5):
+        r = client.post(reverse("core:login"), {"username": "staff2", "password": "bad-password-x"})
+    assert r.status_code == 429 and "Login locked" in r.content.decode()
+
+
+# ---- seed_initial -------------------------------------------------------------------------------------------------
+
+SEED_ARGS = [
+    "--company", "XYZ Networks", "--short-code", "xyz", "--city-code", "fsd", "--city-name", "Faisalabad",
+    "--admin-user", "admin", "--admin-email", "admin@example.com", "--router-name", "NAS-1",
+    "--router-ip", "10.0.0.1", "--router-version", "7",
+]  # fmt: skip
+
+
+@pytest.fixture
+def other_apps():
+    fakes = {name: mock.MagicMock() for name in ("billing.seed", "compliance.seed", "radius.services")}
+    with mock.patch.dict(sys.modules, fakes):
+        yield fakes
+
+
+@pytest.mark.django_db
+def test_seed_initial_idempotent_keeps_admin_password(other_apps, monkeypatch):
+    from radius.models import Nas
+
+    monkeypatch.delenv("ICPANEL_ADMIN_PASSWORD", raising=False)
+    with pytest.raises(CommandError):
+        call_command("seed_initial", *SEED_ARGS, stdout=io.StringIO())
+    monkeypatch.setenv("ICPANEL_ADMIN_PASSWORD", "First-admin-pass-1")
+    call_command("seed_initial", *SEED_ARGS, stdout=io.StringIO())
+    nas = Nas.objects.get(name="NAS-1")
+    secret, api_enc = nas.radius_secret, nas.api_password_enc
+
+    monkeypatch.setenv("ICPANEL_ADMIN_PASSWORD", "Other-pass-2222")
+    call_command("seed_initial", *SEED_ARGS, stdout=io.StringIO())
+
+    admin = User.objects.get(username="admin")
+    assert admin.is_superuser and admin.check_password("First-admin-pass-1")
+    assert admin.groups.filter(name=ADMIN).exists()
+    site = SiteSettings.load()
+    assert (site.company_name, site.short_code) == ("XYZ Networks", "xyz")
+    assert City.objects.get(code="FSD").areas.filter(name="Main").count() == 1
+    assert Package.objects.count() == 5 and Package.objects.get(name="Ultra").price == 5000
+    nas = Nas.objects.get()
+    assert (nas.radius_secret, nas.api_password_enc) == (secret, api_enc) and len(secret) == 32
+    assert nas.api_password
+    assert other_apps["billing.seed"].seed_item_types.call_count == 2
+    assert other_apps["compliance.seed"].seed_port_map.call_count == 2
+    assert other_apps["radius.services"].ensure_selftest_user.call_count == 2
+
+
+@pytest.mark.django_db
+def test_seed_initial_rejects_bad_short_code(other_apps):
+    args = list(SEED_ARGS)
+    args[args.index("xyz")] = "XYZ"
+    with pytest.raises(CommandError):
+        call_command("seed_initial", *args, stdout=io.StringIO())

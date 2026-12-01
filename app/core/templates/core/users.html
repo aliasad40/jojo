@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center mb-3"><h1 class="h4 mb-0 me-auto">Users</h1>
+  <a class="btn btn-primary btn-sm" href="{% url 'core:user_new' %}">Add user</a></div>
+<div class="table-responsive"><table class="table table-sm align-middle">
+  <thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last login</th><th></th></tr></thead>
+  <tbody>{% for u, role in rows %}
+  <tr><td>{{ u.username }}</td><td>{{ u.first_name }}</td><td>{{ u.email }}</td><td>{{ role|default:"-" }}</td>
+    <td>{% if u.is_active %}<span class="badge text-bg-success">active</span>{% else %}<span class="badge text-bg-secondary">inactive</span>{% endif %}</td>
+    <td>{{ u.last_login|default:"never" }}</td>
+    <td class="text-end text-nowrap">
+      <a class="btn btn-link btn-sm" href="{% url 'core:user_edit' u.pk %}">Edit</a>
+      <a class="btn btn-link btn-sm" href="{% url 'core:user_password' u.pk %}">Reset password</a>
+      {% if u != user %}<form class="d-inline" method="post" action="{% url 'core:user_toggle' u.pk %}">{% csrf_token %}
+        <button class="btn btn-link btn-sm {% if u.is_active %}text-danger{% endif %}">{% if u.is_active %}Deactivate{% else %}Activate{% endif %}</button></form>{% endif %}
+    </td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% endblock %}

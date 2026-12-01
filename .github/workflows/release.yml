@@ -1,0 +1,30 @@
+name: release
+
+# Tag vX.Y.Z -> GitHub release with icpanel-X.Y.Z.tar.gz (install.sh at its root) and SHA256SUMS.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tarball and checksums
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          git archive --format=tar.gz --prefix="icpanel-${version}/" \
+            -o "icpanel-${version}.tar.gz" "${GITHUB_REF_NAME}"
+          sha256sum "icpanel-${version}.tar.gz" > SHA256SUMS
+          echo "VERSION=${version}" >> "${GITHUB_ENV}"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "${GITHUB_REF_NAME}" "icpanel-${VERSION}.tar.gz" SHA256SUMS
+          --title "icpanel ${VERSION}" --verify-tag --generate-notes

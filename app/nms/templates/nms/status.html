@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}NMS{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">NMS</h1>
+<div id="nms-live" hx-get="{{ request.path }}" hx-trigger="every 60s" hx-select="#nms-live" hx-swap="outerHTML"
+     hx-headers='{"X-Icpanel-Poll": "1"}'>
+  <div class="row g-3 mb-4">
+    {% for nas, m in routers %}
+    <div class="col-12 col-md-6 col-xl-4">
+      <div class="card h-100 border-{% if m and m.reachable %}success{% else %}danger{% endif %}">
+        <div class="card-header d-flex justify-content-between">
+          <a href="{% url 'nms:router' nas.pk %}" class="fw-semibold">{{ nas.name }}</a>
+          <span class="badge text-bg-{% if m and m.reachable %}success">Up{% else %}danger">Down{% endif %}</span>
+        </div>
+        <div class="card-body small">
+          {% if m %}
+          <dl class="row mb-0">
+            <dt class="col-5">IP</dt><dd class="col-7">{{ nas.ip }}</dd>
+            <dt class="col-5">CPU</dt><dd class="col-7">{{ m.cpu|default_if_none:"-" }}%</dd>
+            <dt class="col-5">Memory</dt><dd class="col-7">{{ m.memory|default_if_none:"-" }}%</dd>
+            <dt class="col-5">Uptime</dt><dd class="col-7">{{ m.uptime_display }}</dd>
+            <dt class="col-5">PPPoE online</dt><dd class="col-7">{{ m.ppp_active|default_if_none:"-" }}</dd>
+            <dt class="col-5">NTP</dt><dd class="col-7">{% if m.ntp_synced %}Synced{% elif m.ntp_synced is False %}<span class="text-danger">Not synced</span>{% else %}Unknown{% endif %}{% if m.clock_offset_ms is not None %} ({{ m.clock_offset_ms }} ms){% endif %}</dd>
+            {% for name, running in m.interfaces.items %}
+            <dt class="col-5">{{ name }}</dt><dd class="col-7">{% if running %}Running{% else %}<span class="text-danger">Down</span>{% endif %}</dd>
+            {% endfor %}
+          </dl>
+          <div class="text-body-secondary mt-2">Checked {{ m.checked_at|date:"d M H:i" }}</div>
+          {% else %}<span class="text-body-secondary">No data yet.</span>{% endif %}
+        </div>
+      </div>
+    </div>
+    {% empty %}
+    <p class="text-body-secondary">No active routers.</p>
+    {% endfor %}
+  </div>
+  <h2 class="h6">Open alerts</h2>
+  {% include "nms/_alert_table.html" with alerts=open_alerts ack=True %}
+</div>
+
+<h2 class="h6 mt-4">Alert history</h2>
+{% include "nms/_alert_table.html" with alerts=history %}
+{% if history.has_other_pages %}
+<nav><ul class="pagination pagination-sm">
+  {% if history.has_previous %}<li class="page-item"><a class="page-link" href="?page={{ history.previous_page_number }}">Previous</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">Page {{ history.number }} of {{ history.paginator.num_pages }}</span></li>
+  {% if history.has_next %}<li class="page-item"><a class="page-link" href="?page={{ history.next_page_number }}">Next</a></li>{% endif %}
+</ul></nav>
+{% endif %}
+{% endblock %}

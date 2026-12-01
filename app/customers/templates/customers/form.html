@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">{{ title }}</h1>
+<form method="post" novalidate>{% csrf_token %}
+  {% for error in cform.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+  {% if duplicates %}
+  <div class="alert alert-warning">
+    <p class="mb-2">Customers with this CNIC already exist:</p>
+    <ul class="mb-2">{% for d in duplicates %}<li><a href="{% url 'customers:profile' d.pk %}" target="_blank" rel="noopener">{{ d.customer_id }}</a> {{ d.name }} ({{ d.mobile }})</li>{% endfor %}</ul>
+    {% include "customers/_field.html" with field=cform.confirm_second_connection col="" %}
+  </div>
+  {% endif %}
+  <fieldset class="mb-4">
+    <legend class="h6">Customer (Annex-B)</legend>
+    <div class="row g-3">
+      {% for field in cform %}{% if field.name != 'confirm_second_connection' %}{% include "customers/_field.html" %}{% endif %}{% endfor %}
+    </div>
+  </fieldset>
+  <fieldset class="mb-4">
+    <legend class="h6">Service</legend>
+    {% for error in sform.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+    <div class="row g-3">{% for field in sform %}{% include "customers/_field.html" %}{% endfor %}</div>
+  </fieldset>
+  <button class="btn btn-primary">Save</button>
+  <a class="btn btn-link" href="{% url 'customers:list' %}">Cancel</a>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+// Residential: NTN is "Not Applicable" and hidden; Corporate: NTN required.
+(function () {
+  var type = document.getElementById("id_c-type"), ntn = document.getElementById("id_c-ntn");
+  if (!type || !ntn) return;
+  function sync() {
+    var corporate = type.value === "Corporate";
+    ntn.closest("div").hidden = !corporate;
+    if (!corporate) ntn.value = "Not Applicable";
+    else if (ntn.value === "Not Applicable") ntn.value = "";
+  }
+  type.addEventListener("change", sync); sync();
+})();
+</script>
+{% endblock %}

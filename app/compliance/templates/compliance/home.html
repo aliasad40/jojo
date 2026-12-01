@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Compliance{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Compliance</h1>
+<div class="list-group" style="max-width: 40rem">
+  <a class="list-group-item list-group-item-action" href="{% url 'compliance:connection_logs' %}"><strong>Connection Logs (Annex-A)</strong><br><span class="small text-body-secondary">Search flows by IP, user, Customer ID or CNIC; export Excel, CSV, PDF.</span></a>
+  <a class="list-group-item list-group-item-action" href="{% url 'compliance:annex_b' %}"><strong>Customer Register (Annex-B)</strong><br><span class="small text-body-secondary">Export customers in PTA column order.</span></a>
+  <a class="list-group-item list-group-item-action" href="{% url 'compliance:sessions' %}"><strong>Session History</strong><br><span class="small text-body-secondary">Every PPPoE session of a user.</span></a>
+  <a class="list-group-item list-group-item-action" href="{% url 'compliance:router_logs' %}"><strong>Router Logs</strong><br><span class="small text-body-secondary">Syslog per router and day.</span></a>
+  <a class="list-group-item list-group-item-action" href="{% url 'compliance:archive' %}"><strong>Archive Export</strong><br><span class="small text-body-secondary">One .tar.zst for a date range, for offline retention.</span></a>
+</div>
+{% endblock %}

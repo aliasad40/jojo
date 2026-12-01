@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block anonymous %}
+<div class="row justify-content-center">
+  <div class="col-12 col-sm-8 col-md-5 col-lg-4">
+    <div class="text-center mb-4">
+      {% if site.logo %}<img src="{{ site.logo.url }}" alt="" height="56" class="mb-2">{% endif %}
+      <h1 class="h4">{{ site.company_name }}</h1>
+    </div>
+    <form method="post" class="card card-body shadow-sm">{% csrf_token %}
+      {% if form.errors %}<div class="alert alert-danger py-2" role="alert">Wrong username or password. After 5 failed tries this username is locked for 15 minutes from your address.</div>{% endif %}
+      <label class="form-label" for="id_username">Username</label>
+      <input class="form-control mb-3" id="id_username" name="username" value="{{ form.username.value|default:'' }}" autocomplete="username" required autofocus>
+      <label class="form-label" for="id_password">Password</label>
+      <input class="form-control mb-3" id="id_password" type="password" name="password" autocomplete="current-password" required>
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="btn btn-primary w-100">Log in</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

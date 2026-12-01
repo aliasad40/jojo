@@ -1,0 +1,25 @@
+# Unattended install: sudo ./install.sh --config install.conf
+# KEY=value per line; the file is parsed, never executed. It holds the admin password:
+# keep it mode 600 and delete it after the install.
+
+COMPANY_NAME=XYZ Networks
+# 2-6 lowercase letters, used in PPPoE usernames (xyz.fsd.0001)
+SHORT_CODE=xyz
+CITY_CODE=FSD
+CITY_NAME=Faisalabad
+ADMIN_USER=admin
+ADMIN_EMAIL=admin@example.com
+# At least 10 characters
+ADMIN_PASSWORD=change-me-now-please
+# Static LAN IP of this server (routers send RADIUS, syslog, flows and NTP to it)
+SERVER_IP=10.0.0.5
+# IP or domain that staff use to open the panel
+PANEL_HOST=10.0.0.5
+# self-signed or letsencrypt (letsencrypt needs a domain in PANEL_HOST and port 80 reachable)
+HTTPS_MODE=self-signed
+ROUTER_NAME=NAS-1
+ROUTER_IP=10.0.0.1
+# RouterOS major version: 6 or 7
+ROUTER_VERSION=7
+# Optional: IPs or CIDRs allowed to reach SSH and HTTPS, comma-separated. Empty = open.
+ADMIN_ALLOW_LIST=

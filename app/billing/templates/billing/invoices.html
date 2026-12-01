@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Invoices{% endblock %}
+{% block content %}
+<h1 class="h4">Billing</h1>
+{% include "billing/_nav.html" %}
+<form method="get" class="row g-2 mb-3">
+  <div class="col-12 col-md-3"><input type="search" name="q" value="{{ form.q.value|default:'' }}" class="form-control" placeholder="Number, name, Customer ID, username" aria-label="Search"></div>
+  <div class="col-6 col-md-2"><select name="status" class="form-select" aria-label="Status">{% for value, label in form.fields.status.choices %}<option value="{{ value }}" {% if form.status.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><input name="customer" value="{{ form.customer.value|default:'' }}" class="form-control" placeholder="Customer ID" aria-label="Customer ID"></div>
+  <div class="col-6 col-md-2"><input type="date" name="date_from" value="{{ form.date_from.value|default:'' }}" class="form-control" aria-label="Issued from"></div>
+  <div class="col-6 col-md-2"><input type="date" name="date_to" value="{{ form.date_to.value|default:'' }}" class="form-control" aria-label="Issued to"></div>
+  <div class="col-12 col-md-1"><button class="btn btn-primary w-100">Filter</button></div>
+</form>
+<div class="table-responsive">
+<table class="table table-sm table-hover align-middle">
+  <thead><tr><th>Number</th><th>Customer</th><th>Issued</th><th>Due</th><th>Kind</th><th class="text-end">Total</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for inv in page %}
+  <tr>
+    <td><a href="{% url 'billing:invoice_detail' inv.pk %}">{{ inv.number }}</a></td>
+    <td>{{ inv.customer.customer_id }} {{ inv.customer.name }}</td>
+    <td>{{ inv.issue_date|date:"d M Y" }}</td>
+    <td>{{ inv.due_date|date:"d M Y" }}</td>
+    <td>{{ inv.get_kind_display }}</td>
+    <td class="text-end">{{ inv.total }}</td>
+    <td>{% include "billing/_status.html" with status=inv.status label=inv.get_status_display %}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="7" class="text-muted">No invoices.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "billing/_pager.html" %}
+{% endblock %}

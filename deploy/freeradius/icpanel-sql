@@ -1,0 +1,40 @@
+# Managed by icpanel install.sh; overwritten on every run. Installed as mods-available/icpanel-sql.
+# rlm_sql on the panel database. Routers are RADIUS clients loaded from radius_nas by client_query.
+# FreeRADIUS reads clients only at start: icpanel-nas-sync restarts it after a router change.
+sql {
+	dialect = "postgresql"
+	driver = "rlm_sql_${dialect}"
+
+	server = "127.0.0.1"
+	port = 5432
+	login = "@DB_USER@"
+	password = "@DB_PASSWORD@"
+	radius_db = "@DB_NAME@"
+
+	acct_table1 = "radacct"
+	acct_table2 = "radacct"
+	postauth_table = "radpostauth"
+	authcheck_table = "radcheck"
+	authreply_table = "radreply"
+
+	# The panel has no radgroupcheck/radgroupreply/radusergroup tables.
+	read_groups = no
+	read_profiles = no
+
+	read_clients = yes
+	client_table = "radius_nas"
+	client_query = "SELECT id, host(ip), host(ip), radius_secret, 'other', NULL FROM radius_nas WHERE is_active"
+
+	pool {
+		start = 2
+		min = 2
+		max = 16
+		spare = 4
+		uses = 0
+		retry_delay = 30
+		lifetime = 0
+		idle_timeout = 60
+	}
+
+	$INCLUDE ${modconfdir}/sql/icpanel/queries.conf
+}

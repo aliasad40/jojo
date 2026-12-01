@@ -1,0 +1,152 @@
+"""Django settings. Every value comes from the environment (/etc/icpanel/icpanel.env via systemd)."""
+
+import os
+from datetime import timedelta
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def env(name, default=None, required=False):
+    value = os.environ.get(name, default)
+    if required and not value:
+        raise RuntimeError(f"Missing required environment variable {name}")
+    return value
+
+
+def env_bool(name, default=False):
+    return env(name, "1" if default else "0").lower() in ("1", "true", "yes", "on")
+
+
+DEBUG = env_bool("ICPANEL_DEBUG")
+SECRET_KEY = env("ICPANEL_SECRET_KEY", required=True)
+FERNET_KEY = env("ICPANEL_FERNET_KEY", required=True)
+ALLOWED_HOSTS = [h.strip() for h in env("ICPANEL_ALLOWED_HOSTS", "localhost").split(",") if h.strip()]
+CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS]
+
+INSTALLED_APPS = [
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "axes",
+    "core",
+    "customers",
+    "radius",
+    "billing",
+    "compliance",
+    "nms",
+    "helpdesk",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.IdleTimeoutMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "axes.middleware.AxesMiddleware",
+]
+
+ROOT_URLCONF = "icpanel.urls"
+WSGI_APPLICATION = "icpanel.wsgi.application"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+                "core.context_processors.panel",
+            ],
+        },
+    },
+]
+
+if env("ICPANEL_DB_ENGINE", "postgresql") == "sqlite":
+    # Unit tests and local development only.
+    DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": BASE_DIR / "dev.sqlite3"}}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": env("ICPANEL_DB_NAME", "icpanel"),
+            "USER": env("ICPANEL_DB_USER", "icpanel"),
+            "PASSWORD": env("ICPANEL_DB_PASSWORD", required=True),
+            "HOST": env("ICPANEL_DB_HOST", "127.0.0.1"),
+            "PORT": env("ICPANEL_DB_PORT", "5432"),
+            "CONN_MAX_AGE": 60,
+        }
+    }
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+AUTHENTICATION_BACKENDS = [
+    "axes.backends.AxesStandaloneBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 10}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+]
+LOGIN_URL = "core:login"
+LOGIN_REDIRECT_URL = "nms:dashboard"
+LOGOUT_REDIRECT_URL = "core:login"
+
+# Lockout: 5 failures for one username from one IP lock that pair for 15 minutes.
+AXES_FAILURE_LIMIT = 5
+AXES_COOLOFF_TIME = timedelta(minutes=15)
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
+AXES_RESET_ON_SUCCESS = True
+AXES_CLIENT_IP_CALLABLE = "core.utils.client_ip"
+AXES_LOCKOUT_TEMPLATE = "registration/locked.html"
+
+IDLE_TIMEOUT_SECONDS = 30 * 60
+SESSION_COOKIE_AGE = 12 * 60 * 60
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "Asia/Karachi"
+USE_I18N = False
+USE_TZ = True
+
+STATIC_URL = "/static/"
+STATIC_ROOT = env("ICPANEL_STATIC_ROOT", str(BASE_DIR / "staticfiles"))
+STATICFILES_DIRS = [BASE_DIR / "static"]
+MEDIA_URL = "/media/"
+MEDIA_ROOT = env("ICPANEL_MEDIA_ROOT", str(BASE_DIR / "media"))
+
+# Data paths (design v2, "Paths on disk").
+ICPANEL_FLOW_DIR = Path(env("ICPANEL_FLOW_DIR", "/var/lib/icpanel/flows"))
+ICPANEL_SYSLOG_DIR = Path(env("ICPANEL_SYSLOG_DIR", "/var/log/icpanel/syslog"))
+ICPANEL_ARCHIVE_DIR = Path(env("ICPANEL_ARCHIVE_DIR", "/var/lib/icpanel/archive"))
+ICPANEL_INTEGRITY_DIR = Path(env("ICPANEL_INTEGRITY_DIR", "/var/lib/icpanel/integrity"))
+ICPANEL_BACKUP_DIR = Path(env("ICPANEL_BACKUP_DIR", "/var/backups/icpanel"))
+ICPANEL_SERVER_IP = env("ICPANEL_SERVER_IP", "127.0.0.1")
+ICPANEL_RETENTION_DAYS = 400
+
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = False  # nginx redirects HTTP to HTTPS
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000 if env_bool("ICPANEL_HSTS") else 0
+SESSION_COOKIE_HTTPONLY = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "same-origin"
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": env("ICPANEL_LOG_LEVEL", "INFO")},
+}

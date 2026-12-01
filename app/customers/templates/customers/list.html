@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <h1 class="h4 mb-0 me-auto">Customers</h1>
+  {% if can_edit %}<a class="btn btn-primary btn-sm" href="{% url 'customers:create' %}">Add customer</a>{% endif %}
+</div>
+<form method="get" class="mb-3" role="search">
+  <div class="input-group">
+    <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Customer ID, name, CNIC, mobile or username" aria-label="Search customers">
+    <button class="btn btn-outline-secondary">Search</button>
+  </div>
+</form>
+<div class="table-responsive">
+<table class="table table-sm table-hover align-middle">
+  <thead><tr><th>Customer ID</th><th>Name</th><th>Mobile</th><th>CNIC</th><th>Username</th><th>Package</th><th>Area</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for c in page %}
+    <tr>
+      <td><a href="{% url 'customers:profile' c.pk %}">{{ c.customer_id }}</a></td>
+      <td>{{ c.name }}</td><td>{{ c.mobile }}</td><td>{{ c.cnic }}</td>
+      <td>{{ c.service.pppoe_username }}</td><td>{{ c.service.package.name }}</td><td>{{ c.area }}</td>
+      <td>{% if c.status == 'closed' %}<span class="badge text-bg-dark">Closed</span>{% else %}{% include "customers/_status.html" with status=c.service.status %}{% endif %}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="8" class="text-muted">No customers found.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if page.paginator.num_pages > 1 %}
+<nav aria-label="Pages"><ul class="pagination pagination-sm">
+  {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?q={{ q|urlencode }}&page={{ page.previous_page_number }}">Previous</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">Page {{ page.number }} of {{ page.paginator.num_pages }}</span></li>
+  {% if page.has_next %}<li class="page-item"><a class="page-link" href="?q={{ q|urlencode }}&page={{ page.next_page_number }}">Next</a></li>{% endif %}
+</ul></nav>
+{% endif %}
+{% endblock %}

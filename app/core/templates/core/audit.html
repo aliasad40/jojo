@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Audit Log{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Audit Log</h1>
+<form method="get" class="row g-2 mb-3">
+  <div class="col-6 col-md-2"><input class="form-control form-control-sm" name="user" value="{{ f.user }}" placeholder="User" aria-label="User"></div>
+  <div class="col-6 col-md-2"><input class="form-control form-control-sm" name="action" value="{{ f.action }}" placeholder="Action" aria-label="Action"></div>
+  <div class="col-6 col-md-2"><input class="form-control form-control-sm" name="object_type" value="{{ f.object_type }}" placeholder="Object type" aria-label="Object type"></div>
+  <div class="col-6 col-md-2"><input class="form-control form-control-sm" type="date" name="date_from" value="{{ f.date_from }}" aria-label="From date"></div>
+  <div class="col-6 col-md-2"><input class="form-control form-control-sm" type="date" name="date_to" value="{{ f.date_to }}" aria-label="To date"></div>
+  <div class="col-6 col-md-2"><button class="btn btn-primary btn-sm w-100">Filter</button></div>
+</form>
+<div class="table-responsive"><table class="table table-sm align-top">
+  <thead><tr><th>Time</th><th>User</th><th>IP</th><th>Action</th><th>Object</th><th>Before</th><th>After</th></tr></thead>
+  <tbody>{% for row in page %}
+  <tr><td class="text-nowrap">{{ row.at|date:"Y-m-d H:i:s" }}</td><td>{{ row.username }}</td><td>{{ row.ip|default:"" }}</td><td>{{ row.action }}</td>
+    <td>{{ row.object_type }}{% if row.object_id %} #{{ row.object_id }}{% endif %}</td>
+    <td>{% if row.before_json %}<pre class="small mb-0">{{ row.before_json }}</pre>{% endif %}</td>
+    <td>{% if row.after_json %}<pre class="small mb-0">{{ row.after_json }}</pre>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="7" class="text-body-secondary">No entries.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% include "core/_pager.html" %}
+{% endblock %}

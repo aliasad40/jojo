@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Update to the release this script ships with: encrypted backup first (the rollback path), then the
+# installer steps without prompts or seeding (new code, pip, migrate, collectstatic, configs, restart).
+# Usage: tar xzf icpanel-<version>.tar.gz && sudo icpanel-<version>/installer/update.sh
+# Rollback: sudo installer/restore.sh <the pre-update backup> <private key>, then update.sh of the old release.
+set -Eeuo pipefail
+
+ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+readonly ROOT_DIR
+
+if [[ ${ROOT_DIR} == /opt/icpanel || ! -f ${ROOT_DIR}/install.sh || ! -f ${ROOT_DIR}/app/manage.py ]]; then
+  printf 'ERROR: run update.sh from an extracted release: icpanel-<version>/installer/update.sh\n' >&2
+  exit 1
+fi
+exec "${ROOT_DIR}/install.sh" --update

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Account locked{% endblock %}
+{% block anonymous %}
+<div class="row justify-content-center">
+  <div class="col-12 col-sm-8 col-md-6 col-lg-5">
+    <div class="alert alert-danger" role="alert">
+      <h1 class="h5">Login locked</h1>
+      <p class="mb-2">Too many failed logins for {% if username %}<strong>{{ username }}</strong>{% else %}this username{% endif %} from your address.</p>
+      <p class="mb-0">Try again in {% if cooloff_timedelta %}{{ cooloff_timedelta }}{% else %}15 minutes{% endif %}, or ask an Admin to check the account.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'core:login' %}">Back to login</a>
+  </div>
+</div>
+{% endblock %}

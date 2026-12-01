@@ -1,0 +1,23 @@
+<div class="table-responsive">
+<table class="table table-sm align-middle">
+  <thead><tr><th>Severity</th><th>Alert</th><th>Router</th><th>Started</th><th>Resolved</th>{% if ack %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for a in alerts %}
+  <tr>
+    <td><span class="badge text-bg-{% if a.severity == 'critical' %}danger{% else %}warning{% endif %}">{{ a.get_severity_display }}</span></td>
+    <td>{{ a.message }}</td>
+    <td>{{ a.nas|default:"Server" }}</td>
+    <td>{{ a.started_at|date:"d M H:i" }}</td>
+    <td>{% if a.resolved_at %}{{ a.resolved_at|date:"d M H:i" }}{% else %}<span class="text-danger">Open</span>{% endif %}</td>
+    {% if ack %}<td class="text-end">
+      {% if a.acknowledged_at %}<span class="small text-body-secondary">Ack by {{ a.acknowledged_by|default:"-" }}</span>
+      {% else %}<form method="post" action="{% url 'nms:acknowledge' a.pk %}">{% csrf_token %}
+        <button class="btn btn-outline-secondary btn-sm">Acknowledge</button></form>{% endif %}
+    </td>{% endif %}
+  </tr>
+  {% empty %}
+  <tr><td colspan="6" class="text-body-secondary">No alerts.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

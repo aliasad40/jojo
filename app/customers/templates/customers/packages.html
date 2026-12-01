@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Packages{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center mb-3">
+  <h1 class="h4 mb-0 me-auto">Packages</h1>
+  <a class="btn btn-primary btn-sm" href="{% url 'customers:package_create' %}">Add package</a>
+</div>
+<div class="table-responsive">
+<table class="table table-sm align-middle">
+  <thead><tr><th>Name</th><th>Download</th><th>Upload</th><th>Rate limit</th><th class="text-end">Price</th><th>Active</th><th></th></tr></thead>
+  <tbody>
+  {% for p in packages %}
+    <tr>
+      <td>{{ p.name }}</td><td>{{ p.download_mbps }} Mbps</td><td>{{ p.upload_mbps }} Mbps</td><td><code>{{ p.rate_limit }}</code></td>
+      <td class="text-end">{{ p.price }}</td><td>{{ p.is_active|yesno:"Yes,No" }}</td>
+      <td><a class="btn btn-outline-secondary btn-sm" href="{% url 'customers:package_edit' p.pk %}">Edit</a></td>
+    </tr>
+  {% empty %}<tr><td colspan="7" class="text-muted">No packages.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Helpdesk report{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Tickets by category</h1>
+<form method="get" class="row g-2 mb-3">
+  <div class="col-6 col-md-3"><label class="form-label small" for="from">From</label><input class="form-control form-control-sm" type="date" id="from" name="from" value="{{ date_from|date:'Y-m-d' }}"></div>
+  <div class="col-6 col-md-3"><label class="form-label small" for="to">To</label><input class="form-control form-control-sm" type="date" id="to" name="to" value="{{ date_to|date:'Y-m-d' }}"></div>
+  <div class="col-12 col-md-6 d-flex align-items-end gap-2">
+    <button class="btn btn-primary btn-sm">Show</button>
+    <button class="btn btn-outline-secondary btn-sm" name="export" value="xlsx">Export Excel</button>
+  </div>
+</form>
+<p class="small text-body-secondary">Tickets created between the two dates. Resolution time = resolved minus created.</p>
+<div class="table-responsive"><table class="table table-sm">
+  <thead><tr><th>Category</th><th class="text-end">Total</th><th class="text-end">Open</th><th class="text-end">Resolved</th><th class="text-end">Avg resolution (hours)</th></tr></thead>
+  <tbody>{% for r in rows %}
+  <tr><td>{{ r.label }}</td><td class="text-end">{{ r.total }}</td><td class="text-end">{{ r.open }}</td><td class="text-end">{{ r.resolved }}</td><td class="text-end">{{ r.avg_hours|default:"-" }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% endblock %}

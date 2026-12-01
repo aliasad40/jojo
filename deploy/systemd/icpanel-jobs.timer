@@ -1,0 +1,10 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel queued jobs such as archive exports (every minute) (timer)
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

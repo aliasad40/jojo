@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Online Users{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Online Users</h1>
+<div class="table-responsive">
+<table class="table table-sm table-hover align-middle">
+  <thead><tr><th>Username</th><th>Customer</th><th>IP</th><th>MAC</th><th>Router</th><th>Uptime</th><th class="text-end">Data</th><th></th></tr></thead>
+  <tbody id="online-rows" hx-get="{% url 'radius:online' %}" hx-trigger="every 30s" hx-swap="innerHTML"
+         hx-headers='{"X-Icpanel-Poll": "1"}'>
+    {% include "radius/_online_rows.html" %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Routers{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center mb-3">
+  <h1 class="h4 mb-0 me-auto">Routers</h1>
+  <a class="btn btn-primary btn-sm" href="{% url 'radius:router_create' %}">Add router</a>
+</div>
+<div class="table-responsive">
+<table class="table table-sm align-middle">
+  <thead><tr><th>Name</th><th>IP</th><th>RouterOS</th><th>Annex-A source</th><th>Location</th><th>Active</th><th></th></tr></thead>
+  <tbody>
+  {% for nas in routers %}
+    <tr>
+      <td>{{ nas.name }}</td><td>{{ nas.ip }}</td><td>v{{ nas.routeros_version }}</td><td>{{ nas.get_annex_a_source_display }}</td>
+      <td>{{ nas.location }}</td><td>{{ nas.is_active|yesno:"Yes,No" }}</td>
+      <td class="text-nowrap">
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'radius:router_edit' nas.pk %}">Edit</a>
+        <a class="btn btn-outline-primary btn-sm" href="{% url 'radius:router_script' nas.pk %}">Download MikroTik script</a>
+        {% if not nas.in_use %}<a class="btn btn-outline-danger btn-sm" href="{% url 'radius:router_delete' nas.pk %}">Delete</a>{% endif %}
+      </td>
+    </tr>
+  {% empty %}<tr><td colspan="7" class="text-muted">No routers.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="small text-muted">The script contains the RADIUS secret and API password. Apply it from a Safe Mode session after <code>/system backup save</code> and <code>/export</code>.</p>
+{% endblock %}

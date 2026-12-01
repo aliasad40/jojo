@@ -1,0 +1,56 @@
+# shellcheck shell=bash
+# Step 5: application code, venv, migrations, static files, seed data, first MikroTik script.
+
+readonly MIKROTIK_SCRIPT=/root/icpanel-mikrotik.rsc
+
+step_app() {
+  log "Step 5/15: application"
+  rsync -a --delete --exclude '__pycache__/' --exclude '*.pyc' --exclude 'dev.sqlite3' \
+    --exclude '.pytest_cache/' --exclude 'media/' --exclude 'staticfiles/' \
+    "${ROOT_DIR}/app/" "${ICPANEL_HOME}/app/"
+  chown -R root:root "${ICPANEL_HOME}/app"
+  install -m 0644 -o root -g root "${ROOT_DIR}/requirements.txt" "${ICPANEL_HOME}/requirements.txt"
+  # Ops scripts run by the timers (backup, offsite) and by hand (healthcheck, restore, uninstall).
+  rsync -a --delete "${ROOT_DIR}/installer/" "${ICPANEL_HOME}/installer/"
+  chown -R root:root "${ICPANEL_HOME}/installer"
+  chmod 0755 "${ICPANEL_HOME}"/installer/*.sh  # timers exec them even if the tarball lost the x bit
+  install -m 0755 -o root -g root "${ROOT_DIR}/deploy/bin/icpanel-manage" "${MANAGE}"
+
+  [[ -x ${ICPANEL_HOME}/venv/bin/python ]] || python3 -m venv "${ICPANEL_HOME}/venv"
+  "${ICPANEL_HOME}/venv/bin/pip" install --disable-pip-version-check --no-input -q \
+    -r "${ICPANEL_HOME}/requirements.txt"
+
+  as_icpanel migrate --noinput
+  as_icpanel collectstatic --noinput --clear -v 0
+  if [[ ${INSTALL_MODE} == install ]]; then
+    seed_app
+    write_allow_list
+    write_mikrotik_script
+  fi
+}
+
+seed_app() {
+  # Admin password via the environment, never argv (seed_initial ignores it when the admin exists).
+  ICPANEL_ADMIN_PASSWORD=${CFG[ADMIN_PASSWORD]} as_icpanel seed_initial \
+    --company "${CFG[COMPANY_NAME]}" --short-code "${CFG[SHORT_CODE]}" \
+    --city-code "${CFG[CITY_CODE]}" --city-name "${CFG[CITY_NAME]}" \
+    --admin-user "${CFG[ADMIN_USER]}" --admin-email "${CFG[ADMIN_EMAIL]}" \
+    --router-name "${CFG[ROUTER_NAME]}" --router-ip "${CFG[ROUTER_IP]}" \
+    --router-version "${CFG[ROUTER_VERSION]}"
+}
+
+# seed_initial has no allow-list option; an empty answer keeps whatever Settings already holds.
+write_allow_list() {
+  [[ -n ${CFG[ADMIN_ALLOW_LIST]} ]] || return 0
+  local lines=${CFG[ADMIN_ALLOW_LIST]//,/$'\n'}
+  psql_admin -d "${DB_NAME}" -v list="${lines}" <<'SQL'
+UPDATE core_sitesettings SET admin_allow_list = :'list';
+SQL
+}
+
+write_mikrotik_script() {
+  local tmp
+  tmp=$(mktemp /root/icpanel-mikrotik.XXXXXX)  # mktemp creates it 0600
+  as_icpanel render_mikrotik_script "${CFG[ROUTER_NAME]}" > "${tmp}"
+  mv -f "${tmp}" "${MIKROTIK_SCRIPT}"
+}

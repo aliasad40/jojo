@@ -1,0 +1,10 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel expiry, stale sessions and ticket auto-close (every 5 minutes) (timer)
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

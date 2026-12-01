@@ -1,0 +1,14 @@
+# Managed by icpanel install.sh. Target of OnFailure= on every icpanel unit: raises the "Job failed" alert.
+[Unit]
+Description=icpanel alert: %i failed
+
+[Service]
+Type=oneshot
+User=icpanel
+Group=icpanel
+ExecStart=/opt/icpanel/bin/icpanel-manage icpanel_alert job_failed critical "Job failed: %i"
+TimeoutStartSec=2min
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes

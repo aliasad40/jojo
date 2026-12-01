@@ -1,0 +1,69 @@
+# ISP Commencement Panel (`icpanel`)
+
+A self-hosted, white-label panel for small MikroTik PPPoE ISPs in Pakistan. It covers what PTA checks at commencement:
+
+- PPPoE login through FreeRADIUS (speed, suspend, expiry, CoA/Disconnect)
+- Customer register (**Annex-B**) and per-connection logs (**Annex-A**) from IPFIX flows, kept 400 days
+- Billing in 30-day periods with provincial sales tax, GST and s.236 advance tax, PDF tax invoices
+- Helpdesk, router monitoring with Telegram alerts, audit log
+
+One Ubuntu 26.04 server, one company, one command: `sudo ./install.sh`.
+
+> **Status: pre-alpha.** All modules and the installer are written and unit-tested, but nothing has run on a real Ubuntu 26.04 server or MikroTik yet (Phase 0, `docs/phase0.md`). Do not use in production.
+
+## Requirements
+
+- Ubuntu 26.04 LTS server (4 GB RAM and 40 GB free disk minimum), static LAN IP
+- MikroTik RouterOS v6 (6.49+) or v7 on the same LAN, doing PPPoE and CGNAT; the version is chosen per router
+
+## Install
+
+On a fresh Ubuntu 26.04 LTS server with a static LAN IP:
+
+```bash
+sha256sum -c SHA256SUMS            # verify the download
+tar xzf icpanel-<version>.tar.gz
+cd icpanel-<version>
+sudo ./install.sh                  # asks ~12 questions
+```
+
+Unattended: copy `installer/install.conf.example` to `install.conf`, fill it in, `chmod 600 install.conf`, run `sudo ./install.sh --config install.conf`, then delete the file (it holds the admin password).
+
+At the end the installer prints the panel URL, the admin user and:
+
+- `/root/icpanel-mikrotik.rsc`: import it on the router from a Safe Mode session, after taking an `/export`. PPPoE server, IP pools and NAT stay under the ISP's own control.
+- `/root/icpanel-backup-key.txt`: the only key that can decrypt backups. Copy it off the server and delete it there.
+- The off-site SSH public key, for the server named in Settings > Off-site sync.
+
+Re-running `install.sh` repairs the install and never replaces existing secrets or keys.
+
+| Task | Command |
+| --- | --- |
+| Update to a new release | `sudo icpanel-<new>/installer/update.sh` (takes an encrypted backup first) |
+| Health check | `sudo /opt/icpanel/installer/healthcheck.sh` |
+| Backup now | `sudo /opt/icpanel/installer/backup.sh` (runs nightly at 02:00) |
+| Restore | `sudo /opt/icpanel/installer/restore.sh <backup.tar.age> <private key>` |
+| Uninstall (keeps data) | `sudo /opt/icpanel/installer/uninstall.sh` (`--purge` needs an Archive Export) |
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `install.sh` | Installer entry point |
+| `installer/` | Installer libraries and ops scripts (update, backup, restore, healthcheck, uninstall) |
+| `app/` | Django project (from milestone M2) |
+| `deploy/` | systemd, nginx, FreeRADIUS, rsyslog, chrony, nfcapd and MikroTik templates (from M2) |
+| `tools/phase0/` | Phase 0 lab kit for a test MikroTik and a test VM |
+| `docs/` | System design (`design-v2.md`) and phase notes |
+
+## Disclaimer
+
+Tax rates, tax rules and PTA report formats in this project are defaults for convenience. They are **not** legal or tax advice. Every company must have its tax consultant and compliance staff confirm them before go-live. The software is provided without warranty (see `LICENSE`).
+
+## License
+
+GNU Affero General Public License v3.0 (AGPL-3.0). If you run a modified version for others over a network, you must offer them your source code.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).

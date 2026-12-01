@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets and local install config (never commit)
+.env
+*.env
+install.conf
+*.secret
+
+# Build output
+/dist/
+/build/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local development database and collected static
+*.sqlite3
+app/staticfiles/
+app/media/

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Session History{% endblock %}
+{% block content %}
+<h1 class="h4 mb-3">Session History</h1>
+<form method="get" class="row g-2 align-items-end mb-3">
+  {% include "compliance/_fields.html" %}
+  <div class="col-12 col-md-auto"><button class="btn btn-primary">Show</button></div>
+</form>
+{% if page is not None %}
+<div class="table-responsive">
+<table class="table table-sm table-striped small">
+  <thead><tr><th>Start</th><th>Stop</th><th>Duration</th><th>IP</th><th>MAC</th><th>Router</th><th>Bytes in</th><th>Bytes out</th><th>Terminate cause</th></tr></thead>
+  <tbody>
+  {% for s in page %}
+  <tr><td>{{ s.acctstarttime|date:"d-m-Y H:i:s" }}</td><td>{{ s.acctstoptime|date:"d-m-Y H:i:s"|default:"Online" }}</td><td>{{ s.duration|default:"" }}</td>
+      <td>{{ s.framedipaddress|default:"" }}</td><td>{{ s.callingstationid }}</td><td>{{ s.nasipaddress }}</td>
+      <td>{{ s.acctinputoctets|default:0 }}</td><td>{{ s.acctoutputoctets|default:0 }}</td><td>{{ s.acctterminatecause }}</td></tr>
+  {% empty %}<tr><td colspan="9">No sessions.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% if page.has_other_pages %}
+<nav class="d-flex gap-2 align-items-center">
+  {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?username={{ form.cleaned_data.username|urlencode }}&amp;page={{ page.previous_page_number }}">Previous</a>{% endif %}
+  <span class="small">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?username={{ form.cleaned_data.username|urlencode }}&amp;page={{ page.next_page_number }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}

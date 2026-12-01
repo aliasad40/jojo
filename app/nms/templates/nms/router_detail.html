@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ nas.name }}{% endblock %}
+{% block content %}
+<h1 class="h4 mb-1">{{ nas.name }}</h1>
+<p class="text-body-secondary">{{ nas.ip }} · RouterOS v{{ nas.routeros_version }}{% if nas.location %} · {{ nas.location }}{% endif %}
+  {% if latest %} · last check {{ latest.checked_at|date:"d M H:i" }} ({% if latest.reachable %}up{% else %}down{% endif %}){% endif %}</p>
+
+<h2 class="h6">Last 7 days</h2>
+{% for label, g in graphs %}
+<div class="mb-3">
+  <div class="small d-flex justify-content-between"><span>{{ label }}</span>
+    <span class="text-body-secondary">{% if g.points %}now {{ g.last }} · max {{ g.max }}{% else %}no data{% endif %}</span></div>
+  <svg viewBox="0 0 600 60" preserveAspectRatio="none" class="w-100 border rounded text-primary" height="60"
+       role="img" aria-label="{{ label }} over the last 7 days">
+    {% if g.points %}<polyline points="{{ g.points }}" fill="none" stroke="currentColor" stroke-width="1.5"
+              vector-effect="non-scaling-stroke"/>{% endif %}
+  </svg>
+</div>
+{% endfor %}
+
+<h2 class="h6 mt-4">Alerts</h2>
+{% include "nms/_alert_table.html" with alerts=alerts %}
+<a href="{% url 'nms:status' %}" class="btn btn-outline-secondary btn-sm">Back to NMS</a>
+{% endblock %}

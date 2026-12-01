@@ -1,0 +1,19 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel expiry, stale sessions and ticket auto-close (every 5 minutes)
+Wants=postgresql.service
+After=network-online.target postgresql.service
+OnFailure=icpanel-alert@%n.service
+
+[Service]
+Type=oneshot
+User=icpanel
+Group=icpanel
+ExecStart=/opt/icpanel/bin/icpanel-manage expire_services
+ExecStart=/opt/icpanel/bin/icpanel-manage radius_hygiene
+ExecStart=/opt/icpanel/bin/icpanel-manage helpdesk_autoclose
+TimeoutStartSec=4min
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
