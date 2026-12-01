@@ -31,10 +31,13 @@ class Command(BaseCommand):
     help = "Seed settings, default city, packages, item types, port map, self-test user, first router and the Admin."
 
     def add_arguments(self, parser):
-        for name in ("company", "short-code", "city-code", "city-name", "admin-user", "admin-email",
-                     "router-name", "router-ip"):  # fmt: skip
+        for name in ("company", "short-code", "city-code", "city-name", "admin-user"):
             parser.add_argument(f"--{name}", required=True)
-        parser.add_argument("--router-version", type=int, choices=[6, 7], required=True)
+        parser.add_argument("--admin-email", default="")
+        # First router: all three or none (routers can be added later in Settings > Routers).
+        parser.add_argument("--router-name")
+        parser.add_argument("--router-ip")
+        parser.add_argument("--router-version", type=int, choices=[6, 7])
 
     def handle(self, *args, **opts):
         # Other apps' seeders are imported here so core does not depend on them at import time.
@@ -50,10 +53,15 @@ class Command(BaseCommand):
             raise CommandError("--short-code must be 2 to 6 lowercase letters.")
         if not re.fullmatch(r"[A-Z]{2,5}", city_code):
             raise CommandError("--city-code must be 2 to 5 letters.")
-        try:
-            router_ip = str(ipaddress.IPv4Address(opts["router_ip"].strip()))
-        except ValueError as exc:
-            raise CommandError("--router-ip must be an IPv4 address.") from exc
+        router_opts = [opts["router_name"], opts["router_ip"], opts["router_version"]]
+        if any(v is not None for v in router_opts) and not all(v is not None for v in router_opts):
+            raise CommandError("Give --router-name, --router-ip and --router-version together, or none of them.")
+        router_ip = None
+        if opts["router_ip"] is not None:
+            try:
+                router_ip = str(ipaddress.IPv4Address(opts["router_ip"].strip()))
+            except ValueError as exc:
+                raise CommandError("--router-ip must be an IPv4 address.") from exc
 
         User = get_user_model()
         password = None
@@ -83,7 +91,7 @@ class Command(BaseCommand):
             seed_port_map()
             ensure_selftest_user()
 
-            if not Nas.objects.filter(Q(name=opts["router_name"].strip()) | Q(ip=router_ip)).exists():
+            if router_ip and not Nas.objects.filter(Q(name=opts["router_name"].strip()) | Q(ip=router_ip)).exists():
                 nas = Nas(name=opts["router_name"].strip(), ip=router_ip, routeros_version=opts["router_version"])
                 nas.radius_secret = secrets.token_hex(16)
                 nas.api_password = secrets.token_urlsafe(18)

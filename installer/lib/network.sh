@@ -9,7 +9,9 @@ step_network() {
   if [[ ${line} == *" dynamic "* ]]; then
     warn "${CFG[SERVER_IP]} comes from DHCP. Make it static in netplan: routers send RADIUS, syslog and flows to it."
   fi
-  if ping -c 2 -W 2 "${CFG[ROUTER_IP]}" > /dev/null 2>&1; then
+  if [[ -z ${CFG[ROUTER_IP]} ]]; then
+    log "No router yet: add it later in Settings > Routers"
+  elif ping -c 2 -W 2 "${CFG[ROUTER_IP]}" > /dev/null 2>&1; then
     log "Router ${CFG[ROUTER_IP]} answers ping"
   else
     warn "Router ${CFG[ROUTER_IP]} does not answer ping (fine if it is not connected yet)"

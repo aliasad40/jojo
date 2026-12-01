@@ -17,13 +17,18 @@ unset _lib
 
 INSTALL_MODE=install
 CONFIG_FILE=""
+INTERACTIVE=0
 
 usage() {
   cat <<'EOF'
-Usage: sudo ./install.sh [--config FILE]
+Usage: sudo ./install.sh [--interactive | --config FILE]
 
 Installs or repairs the ISP Commencement Panel on Ubuntu 26.04 LTS.
+With no option it asks nothing: defaults are used (server IP detected, self-signed HTTPS,
+admin user "admin" with a random password in /root/icpanel-admin-password.txt, no router yet).
+Company, city, logo, tax details and routers are then set in the web panel (Settings).
 
+  --interactive   Ask for company, city, admin, server IP, HTTPS mode and first router.
   --config FILE   Unattended install: KEY=value answers (see installer/install.conf.example).
                   The file holds the admin password: delete it after the install.
   --update        Used by installer/update.sh: no prompts, reuses the saved answers, no seeding.
@@ -40,6 +45,7 @@ parse_args() {
         shift 2
         ;;
       --update) INSTALL_MODE=update; shift ;;
+      --interactive) INTERACTIVE=1; shift ;;
       -h | --help) usage; exit 0 ;;
       *) usage >&2; exit 64 ;;
     esac
@@ -52,8 +58,10 @@ collect_answers() {
     load_answers
   elif [[ -n ${CONFIG_FILE} ]]; then
     load_config_file "${CONFIG_FILE}"
-  else
+  elif (( INTERACTIVE )); then
     prompt_config
+  else
+    auto_config
   fi
 }
 

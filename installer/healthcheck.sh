@@ -16,7 +16,10 @@ minutes_since() { printf '%s' $(( ($(date +%s) - $1) / 60 )); }  # $1 = epoch se
 
 check_services() {
   local unit
-  for unit in postgresql freeradius nginx rsyslog chrony icpanel-web icpanel-nms icpanel-nfcapd; do
+  local -a units=(postgresql freeradius nginx rsyslog chrony icpanel-web icpanel-nms)
+  # nfcapd runs only while an active router exists (icpanel-nas-sync stops it otherwise).
+  if grep -q 'NFCAPD_SOURCES="-n' /etc/icpanel/nfcapd.sources 2> /dev/null; then units+=(icpanel-nfcapd); fi
+  for unit in "${units[@]}"; do
     if systemctl is-active --quiet "${unit}"; then pass "service ${unit}"; else fail "service ${unit} is not running"; fi
   done
   for unit in expiry billing jobs integrity retention backup offsite; do

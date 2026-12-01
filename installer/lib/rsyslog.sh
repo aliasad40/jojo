@@ -11,7 +11,11 @@ step_rsyslog() {
   install -d -m 2770 -o "$(syslog_owner)" -g icpanel "${SYSLOG_DIR}"
   render "${ROOT_DIR}/deploy/rsyslog/30-icpanel.conf" /etc/rsyslog.d/30-icpanel.conf 0644 root:root \
     "@SYSLOG_DIR@=${SYSLOG_DIR}"
-  rsyslogd -N1 > /dev/null 2>&1 || die "rsyslog config check failed; run: rsyslogd -N1"
+  local check
+  if ! check=$(rsyslogd -N1 2>&1); then
+    printf '%s\n' "${check}" | tail -n 15 >&2
+    die "rsyslog config check failed (output above)"
+  fi
   systemctl enable rsyslog
   if (( RENDER_CHANGED )) || ! systemctl is-active --quiet rsyslog; then systemctl restart rsyslog; fi
 }

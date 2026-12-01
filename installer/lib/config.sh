@@ -1,5 +1,8 @@
 # shellcheck shell=bash
-# Install answers: interactive prompts, or `--config FILE` (KEY=value lines, parsed, never sourced).
+# Install answers: defaults with no questions (auto_config), `--interactive` prompts,
+# or `--config FILE` (KEY=value lines, parsed, never sourced).
+
+readonly ADMIN_PASSWORD_FILE=/root/icpanel-admin-password.txt
 
 readonly CONFIG_KEYS=(COMPANY_NAME SHORT_CODE CITY_CODE CITY_NAME ADMIN_USER ADMIN_EMAIL ADMIN_PASSWORD
   SERVER_IP PANEL_HOST HTTPS_MODE ROUTER_NAME ROUTER_IP ROUTER_VERSION ADMIN_ALLOW_LIST)
@@ -33,7 +36,8 @@ normalize_value() {
 check_value() {  # check_value KEY VALUE (already normalized)
   local key=$1 value=$2 entry
   case ${key} in
-    SERVER_IP | ROUTER_IP) valid_ipv4 "${value}" ;;
+    SERVER_IP) valid_ipv4 "${value}" ;;
+    ROUTER_IP) [[ -z ${value} ]] || valid_ipv4 "${value}" ;;  # empty = add routers later in the panel
     PANEL_HOST) valid_ipv4 "${value}" || [[ ${value} =~ ${CONFIG_RE[PANEL_HOST]} ]] ;;
     ADMIN_ALLOW_LIST)
       [[ -z ${value} ]] && return 0
@@ -45,15 +49,25 @@ check_value() {  # check_value KEY VALUE (already normalized)
   esac
 }
 
+# Keys that may be empty: allow-list, admin email, and the router answers when no first router is given.
+optional_key() {
+  [[ $1 == ADMIN_ALLOW_LIST || $1 == ROUTER_IP || $1 == ADMIN_EMAIL ]] && return 0
+  [[ $1 == ROUTER_NAME || $1 == ROUTER_VERSION ]] && [[ -z ${CFG[ROUTER_IP]:-} ]]
+}
+
 validate_config() {
   local key
+  CFG[ADMIN_ALLOW_LIST]=${CFG[ADMIN_ALLOW_LIST]:-}
+  CFG[ADMIN_EMAIL]=${CFG[ADMIN_EMAIL]:-}
+  CFG[ROUTER_IP]=${CFG[ROUTER_IP]:-}
+  if [[ -z ${CFG[ROUTER_IP]} ]]; then CFG[ROUTER_NAME]=""; CFG[ROUTER_VERSION]=""; fi
   for key in "${CONFIG_KEYS[@]}"; do
-    [[ ${key} == ADMIN_ALLOW_LIST ]] && continue
+    optional_key "${key}" && continue
     [[ -n ${CFG[${key}]:-} ]] || die "Missing ${key}"
   done
-  CFG[ADMIN_ALLOW_LIST]=${CFG[ADMIN_ALLOW_LIST]:-}
   for key in "${CONFIG_KEYS[@]}"; do
-    CFG[${key}]=$(normalize_value "${key}" "${CFG[${key}]}")
+    CFG[${key}]=$(normalize_value "${key}" "${CFG[${key}]:-}")
+    [[ -z ${CFG[${key}]} ]] && optional_key "${key}" && continue
     check_value "${key}" "${CFG[${key}]}" || die "Invalid ${key}: see installer/install.conf.example"
   done
   [[ ${CFG[ROUTER_IP]} != "${CFG[SERVER_IP]}" ]] || die "ROUTER_IP must differ from SERVER_IP"
@@ -111,12 +125,53 @@ prompt_config() {
   ask SERVER_IP "Server LAN IP (static; routers send to it)" "${prev[SERVER_IP]:-}"
   ask PANEL_HOST "Panel address (IP or domain)" "${prev[PANEL_HOST]:-${CFG[SERVER_IP]}}"
   ask HTTPS_MODE "HTTPS mode (self-signed or letsencrypt)" "${prev[HTTPS_MODE]:-self-signed}"
-  ask ROUTER_NAME "First router name" "${prev[ROUTER_NAME]:-NAS-1}"
-  ask ROUTER_IP "First router LAN IP" "${prev[ROUTER_IP]:-}"
-  ask ROUTER_VERSION "First router RouterOS version (6 or 7)" "${prev[ROUTER_VERSION]:-7}"
+  ask ROUTER_IP "First router LAN IP (empty = add routers later in Settings > Routers)" "${prev[ROUTER_IP]:-}"
+  if [[ -n ${CFG[ROUTER_IP]} ]]; then
+    ask ROUTER_NAME "First router name" "${prev[ROUTER_NAME]:-NAS-1}"
+    ask ROUTER_VERSION "First router RouterOS version (6 or 7)" "${prev[ROUTER_VERSION]:-7}"
+  fi
   ask ADMIN_ALLOW_LIST "Admin allow-list for SSH/HTTPS, IPs or CIDRs, comma-separated (empty = open)" \
     "${prev[ADMIN_ALLOW_LIST]:-}"
   validate_config
+}
+
+# Default mode: no questions. Everything here is changed later in the web panel (Settings).
+# A re-run keeps the previous answers.
+auto_config() {
+  local -A prev=()
+  [[ -r ${ANSWERS_FILE} ]] && parse_kv "${ANSWERS_FILE}" prev "${CONFIG_KEYS[@]}"
+  local ip=${prev[SERVER_IP]:-}
+  if [[ -z ${ip} ]]; then
+    ip=$(ip -4 route get 1.1.1.1 2> /dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')
+    [[ -n ${ip} ]] || die "Cannot detect this server's IPv4 address; use --config FILE"
+  fi
+  CFG=(
+    [COMPANY_NAME]=${prev[COMPANY_NAME]:-My ISP}
+    [SHORT_CODE]=${prev[SHORT_CODE]:-isp}
+    [CITY_CODE]=${prev[CITY_CODE]:-HQ}
+    [CITY_NAME]=${prev[CITY_NAME]:-Head Office}
+    [ADMIN_USER]=${prev[ADMIN_USER]:-admin}
+    [ADMIN_EMAIL]=${prev[ADMIN_EMAIL]:-}
+    [SERVER_IP]=${ip}
+    [PANEL_HOST]=${prev[PANEL_HOST]:-${ip}}
+    [HTTPS_MODE]=${prev[HTTPS_MODE]:-self-signed}
+    [ROUTER_IP]=${prev[ROUTER_IP]:-}
+    [ROUTER_NAME]=${prev[ROUTER_NAME]:-}
+    [ROUTER_VERSION]=${prev[ROUTER_VERSION]:-}
+    [ADMIN_ALLOW_LIST]=${prev[ADMIN_ALLOW_LIST]:-}
+  )
+  CFG[ADMIN_PASSWORD]=$(admin_password)
+  validate_config
+  log "Server IP ${CFG[SERVER_IP]}, panel https://${CFG[PANEL_HOST]}/ (change company, city, logo and routers in Settings)"
+}
+
+# Random admin password, made once and kept in a root-only file so a re-run uses the same one.
+# seed_initial only uses it when it creates the admin; an existing admin's password is never changed.
+admin_password() {
+  if [[ ! -s ${ADMIN_PASSWORD_FILE} ]]; then
+    (umask 077 && openssl rand -base64 24 | tr -d '/+=\n' | cut -c 1-20 > "${ADMIN_PASSWORD_FILE}")
+  fi
+  cat "${ADMIN_PASSWORD_FILE}"
 }
 
 load_answers() {  # update mode: previous answers, no password

@@ -164,19 +164,24 @@ sudo tools/phase0/server-phase0.sh syslog
 - Exact field names for NTP sync state and offset (needed for the "Router clock" alert):
 - Read-only API login from the server works on 8728 (and 8729 if TLS is configured):
 
-### T8. Srcnat logging line (syslog Annex-A source)
+### T8. Connection logging line (syslog Annex-A source)
 
-Used by v6 routers by default, and by v7 if T3 fails. On the router, turn on logging for the srcnat rule:
+Used by v6 routers by default, and by v7 if T3 fails. On the router (Safe Mode), log new NAT-ed PPP connections; NAT rules are not touched:
 
 ```
-/ip firewall nat set [find chain=srcnat] log=yes log-prefix=icnat
+/ip firewall filter add chain=forward action=log connection-state=new connection-nat-state=srcnat in-interface=all-ppp protocol=tcp log-prefix=icnat comment="icpanel: Annex-A log" place-before=0
+/ip firewall filter add chain=forward action=log connection-state=new connection-nat-state=srcnat in-interface=all-ppp protocol=udp log-prefix=icnat comment="icpanel: Annex-A log" place-before=0
 ```
 
-Browse from the client, then `sudo tools/phase0/server-phase0.sh syslog`. Paste one TCP line and one UDP line exactly as received. The panel's parser is tested against the expected shape `icnat srcnat: in:<pppoe-user> out:ether1, ... proto TCP (SYN), 100.64.0.10:51234->142.250.1.1:443, NAT (100.64.0.10:51234->203.0.113.5:40001)->142.250.1.1:443, len 60`.
+Browse from the client, then `sudo tools/phase0/server-phase0.sh syslog`. Paste one TCP line and one UDP line exactly as received.
 
-- TCP line:
-- UDP line:
-- Rollback: `/ip firewall nat set [find chain=srcnat] log=no log-prefix=""`
+Confirmed on a production RouterOS v7 router (Dec 2026, rule without the prefix):
+`forward: in:<pppoe-6raheemgaz49a> out:vlan2433-shahzad, connection-state:new,snat proto UDP, 10.31.16.65:55963->34.18.132.255:15055, NAT (10.31.16.65:55963->103.73.100.109:55963)->34.18.132.255:15055, len 33`.
+The parser needs the `icnat` prefix, so lines without it are ignored.
+
+- v7 TCP line:
+- v6 TCP and UDP lines:
+- Rollback: `/ip firewall filter remove [find comment="icpanel: Annex-A log"]`
 
 ## 4. Decision (Phase 0 gate)
 

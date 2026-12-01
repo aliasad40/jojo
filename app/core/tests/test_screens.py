@@ -330,3 +330,15 @@ def test_seed_initial_rejects_bad_short_code(other_apps):
     args[args.index("xyz")] = "XYZ"
     with pytest.raises(CommandError):
         call_command("seed_initial", *args, stdout=io.StringIO())
+
+
+@pytest.mark.django_db
+def test_seed_initial_without_router(other_apps, monkeypatch):
+    from radius.models import Nas
+
+    monkeypatch.setenv("ICPANEL_ADMIN_PASSWORD", "First-admin-pass-1")
+    no_router = SEED_ARGS[: SEED_ARGS.index("--router-name")]
+    call_command("seed_initial", *no_router, stdout=io.StringIO())
+    assert not Nas.objects.exists() and User.objects.filter(username="admin").exists()
+    with pytest.raises(CommandError):  # all three router options or none
+        call_command("seed_initial", *no_router, "--router-ip", "10.0.0.1", stdout=io.StringIO())

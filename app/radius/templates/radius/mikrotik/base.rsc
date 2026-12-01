@@ -24,8 +24,11 @@
 /system logging add topics=ppp action=icpanel
 /system logging add topics=firewall action=icpanel
 {% if nas.annex_a_source == "syslog" %}
-# 5. Annex-A source: syslog. Log each new connection on the existing srcnat rules (logging flags only).
-/ip firewall nat set [find chain=srcnat] log=yes log-prefix=icnat
+# 5. Annex-A source: syslog. Log each new NAT-ed connection of PPP subscribers only; the line includes
+#    "NAT (private:port->public:port)". action=log passes the packet on, and NAT rules stay untouched.
+#    place-before=0 puts the rules first so no earlier accept rule skips them (needs a non-empty filter list).
+/ip firewall filter add chain=forward action=log connection-state=new connection-nat-state=srcnat in-interface=all-ppp protocol=tcp log-prefix=icnat comment="icpanel: Annex-A log" place-before=0
+/ip firewall filter add chain=forward action=log connection-state=new connection-nat-state=srcnat in-interface=all-ppp protocol=udp log-prefix=icnat comment="icpanel: Annex-A log" place-before=0
 {% elif nas.annex_a_source == "ipfix" %}
 # 5. Annex-A source: IPFIX flows -> panel server, UDP 2055
 /ip traffic-flow set enabled=yes interfaces=all active-flow-timeout=30m inactive-flow-timeout=15s

@@ -25,18 +25,21 @@ step_app() {
   if [[ ${INSTALL_MODE} == install ]]; then
     seed_app
     write_allow_list
-    write_mikrotik_script
+    [[ -z ${CFG[ROUTER_IP]} ]] || write_mikrotik_script
   fi
 }
 
 seed_app() {
   # Admin password via the environment, never argv (seed_initial ignores it when the admin exists).
-  ICPANEL_ADMIN_PASSWORD=${CFG[ADMIN_PASSWORD]} as_icpanel seed_initial \
-    --company "${CFG[COMPANY_NAME]}" --short-code "${CFG[SHORT_CODE]}" \
-    --city-code "${CFG[CITY_CODE]}" --city-name "${CFG[CITY_NAME]}" \
-    --admin-user "${CFG[ADMIN_USER]}" --admin-email "${CFG[ADMIN_EMAIL]}" \
-    --router-name "${CFG[ROUTER_NAME]}" --router-ip "${CFG[ROUTER_IP]}" \
-    --router-version "${CFG[ROUTER_VERSION]}"
+  local -a args=(
+    --company "${CFG[COMPANY_NAME]}" --short-code "${CFG[SHORT_CODE]}"
+    --city-code "${CFG[CITY_CODE]}" --city-name "${CFG[CITY_NAME]}"
+    --admin-user "${CFG[ADMIN_USER]}" --admin-email "${CFG[ADMIN_EMAIL]}"
+  )
+  if [[ -n ${CFG[ROUTER_IP]} ]]; then
+    args+=(--router-name "${CFG[ROUTER_NAME]}" --router-ip "${CFG[ROUTER_IP]}" --router-version "${CFG[ROUTER_VERSION]}")
+  fi
+  ICPANEL_ADMIN_PASSWORD=${CFG[ADMIN_PASSWORD]} as_icpanel seed_initial "${args[@]}"
 }
 
 # seed_initial has no allow-list option; an empty answer keeps whatever Settings already holds.

@@ -392,3 +392,17 @@ def test_safe_cell_blocks_formulas_but_keeps_numbers():
     assert safe_cell("@SUM(A1)").startswith("'")
     assert safe_cell("+92 300-1234567") == "+92 300-1234567" and safe_cell("-5") == "-5"
     assert safe_cell("Madina Town") == "Madina Town" and safe_cell(None) == "" and safe_cell(7) == 7
+
+
+def test_parse_real_forward_chain_line_v7():
+    """Line captured from a production RouterOS v7 router (forward-chain log rule, prefix icnat), via rsyslog."""
+    from compliance.annexa import parse_srcnat
+    from radius.models import Nas
+
+    line = ("2026-12-01T17:40:30.123456+05:00 <134>Dec  1 17:40:30 MikroTik icnat forward: in:<pppoe-6raheemgaz49a> "
+            "out:vlan2433-shahzad, connection-state:new,snat proto UDP, 10.31.16.65:55963->34.18.132.255:15055, "
+            "NAT (10.31.16.65:55963->103.73.100.109:55963)->34.18.132.255:15055, len 33")
+    flow = parse_srcnat(line, Nas(name="n", ip="10.0.0.1"))
+    assert (flow.proto, flow.src, flow.sport, flow.pub, flow.pport, flow.dst, flow.dport) == (
+        "UDP", "10.31.16.65", 55963, "103.73.100.109", 55963, "34.18.132.255", 15055)
+    assert flow.start.utcoffset().total_seconds() == 5 * 3600 and flow.end is None

@@ -52,7 +52,7 @@ NFDUMP_FORMAT = "fmt:%ts,%te,%pr,%sa,%sp,%xsa,%xsp,%da,%dp"
 NFDUMP_NAT_IP = "src xip"
 NFDUMP_NAT_PORT = "src xport"
 
-# MikroTik srcnat log line (rule with log=yes log-prefix=icnat), RouterOS v6 and v7. Phase 0 records real lines.
+# MikroTik connection log line with prefix icnat (forward-chain PPP log rule, or log=yes on srcnat), v6 and v7.
 # <recv RFC3339> ... icnat srcnat: in:<pppoe-user> out:ether1, ..., proto TCP (SYN), a:p->d:p, NAT (a:p->pub:p)->d:p
 _IP4 = r"\d{1,3}(?:\.\d{1,3}){3}"
 SRCNAT_RE = re.compile(

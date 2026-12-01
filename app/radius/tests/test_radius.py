@@ -186,7 +186,10 @@ def test_script_v6_vs_v7(nas):
     assert v6.annex_a_source == "syslog"
     text = render_mikrotik_script(v6)
     assert "primary-ntp=192.168.88.10" in text and "servers=" not in text
-    assert "/ip firewall nat set [find chain=srcnat] log=yes log-prefix=icnat" in text
+    assert "/ip firewall nat" not in text  # NAT rules are never touched
+    for proto in ("tcp", "udp"):
+        assert (f"/ip firewall filter add chain=forward action=log connection-state=new connection-nat-state=srcnat "
+                f"in-interface=all-ppp protocol={proto} log-prefix=icnat") in text
     assert "traffic-flow" not in text
 
     nas.annex_a_source = "syslog"

@@ -344,7 +344,7 @@ Export of all customers in exact Annex-B column order: Customer ID, Name, Mobile
 **Annex-A source per router.** Each router has `annex_a_source`:
 
 - `ipfix` (default for v7): NAT source address and port come from IPFIX, as described above.
-- `syslog` (default for v6, and the fallback for v7 if Phase 0 finds no NAT fields): the router's srcnat rule logs each new connection (`log=yes log-prefix=icnat`) to the panel over syslog. A NAT rule sees only the first packet of a connection, so there is one line per connection. The parser reads the PPPoE interface (`in:<pppoe-username>`), private ip:port, public ip:port and destination ip:port from the line. Session End Time shows "Not available".
+- `syslog` (default for v6, and the fallback for v7 if Phase 0 finds no NAT fields): two forward-chain log rules (`action=log connection-state=new connection-nat-state=srcnat in-interface=all-ppp protocol=tcp|udp log-prefix=icnat`) log each new NAT-ed connection of PPP subscribers only, one line per connection, sent to the panel over syslog. The line already carries the translation, e.g. `NAT (10.31.16.65:55963->103.73.100.109:55963)` (confirmed on a production v7 router). NAT rules are not touched. The parser reads the PPPoE interface (`in:<pppoe-username>`), private ip:port, public ip:port and destination ip:port from the line. Session End Time shows "Not available".
 
 **Phase 0 check:** confirm, on both a v6 and a v7 test router, whether IPFIX exports NAT source address and port and whether the installed nfdump decodes them; record one srcnat log line from each version for the syslog parser.
 
@@ -356,7 +356,7 @@ The router form asks for the RouterOS version (6 or 7). It sets `nas.routeros_ve
 | --- | --- | --- |
 | NTP client | `/system ntp client set enabled=yes primary-ntp=<server>` | `/system ntp client set enabled=yes servers=<server>` |
 | Annex-A source (default) | `syslog` (srcnat logging rule) | `ipfix` |
-| Srcnat logging | Script sets `log=yes log-prefix=icnat` on existing srcnat rules (only the logging flags; the rule's action is not changed) | Only when `annex_a_source = syslog` |
+| Connection logging (syslog source) | Script adds the two forward-chain PPP log rules | Only when `annex_a_source = syslog` |
 | NTP sync state for the "Router clock" alert | `/system ntp client` status fields as found in Phase 0 | `/system ntp client` status fields as found in Phase 0 |
 | RADIUS, CoA, PPP AAA, API, user group | Same commands | Same commands |
 

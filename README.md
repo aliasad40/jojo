@@ -24,10 +24,12 @@ On a fresh Ubuntu 26.04 LTS server with a static LAN IP:
 sha256sum -c SHA256SUMS            # verify the download
 tar xzf icpanel-<version>.tar.gz
 cd icpanel-<version>
-sudo ./install.sh                  # asks ~12 questions
+sudo ./install.sh                  # asks nothing
 ```
 
-Unattended: copy `installer/install.conf.example` to `install.conf`, fill it in, `chmod 600 install.conf`, run `sudo ./install.sh --config install.conf`, then delete the file (it holds the admin password).
+The installer asks no questions: it detects the server IP, uses self-signed HTTPS, creates the user `admin` with a random password (printed at the end and kept in `/root/icpanel-admin-password.txt`) and adds no router. Log in, then set company, short code, city, logo, tax details and routers in Settings, and change the admin password under Users.
+
+`sudo ./install.sh --interactive` asks those questions instead. Unattended with your own values: copy `installer/install.conf.example` to `install.conf`, fill it in, `chmod 600 install.conf`, run `sudo ./install.sh --config install.conf`, then delete the file (it holds the admin password).
 
 At the end the installer prints the panel URL, the admin user and:
 
