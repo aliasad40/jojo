@@ -1,69 +1,128 @@
 {% extends "base.html" %}
 {% block title %}Invoice {{ invoice.number }}{% endblock %}
 {% block content %}
-<h1 class="h4">Billing</h1>
-{% include "billing/_nav.html" %}
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-  <h2 class="h5 mb-0 me-auto">Invoice {{ invoice.number }} {% include "billing/_status.html" with status=invoice.status label=invoice.get_status_display %}</h2>
-  <a class="btn btn-outline-secondary btn-sm" href="{% url 'billing:invoice_print' invoice.pk %}" target="_blank" rel="noopener">Print</a>
-  <a class="btn btn-outline-secondary btn-sm" href="{% url 'billing:invoice_pdf' invoice.pk %}">Download PDF</a>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-receipt"></i> Invoice {{ invoice.number }} {% include "billing/_status.html" with status=invoice.status label=invoice.get_status_display %}</h1>
+    <p class="page-sub">{{ invoice.get_kind_display }} invoice for {{ invoice.customer.customer_id }} {{ invoice.customer.name }}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-light" href="{% url 'billing:invoice_print' invoice.pk %}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Print</a>
+    <a class="btn btn-light" href="{% url 'billing:invoice_pdf' invoice.pk %}"><i class="bi bi-file-earmark-pdf"></i> Download PDF</a>
+  </div>
 </div>
-<dl class="row small">
-  <dt class="col-5 col-md-2">Customer</dt><dd class="col-7 col-md-4">{{ invoice.customer.customer_id }} {{ invoice.customer.name }}</dd>
-  <dt class="col-5 col-md-2">Username</dt><dd class="col-7 col-md-4">{{ invoice.service.pppoe_username|default:"-" }}</dd>
-  <dt class="col-5 col-md-2">Issued</dt><dd class="col-7 col-md-4">{{ invoice.issue_date|date:"d M Y" }}</dd>
-  <dt class="col-5 col-md-2">Due</dt><dd class="col-7 col-md-4">{{ invoice.due_date|date:"d M Y" }}</dd>
-  {% if invoice.period_from %}<dt class="col-5 col-md-2">Period</dt><dd class="col-7 col-md-10">{{ invoice.period_from|date:"d M Y H:i" }} to {{ invoice.period_to|date:"d M Y H:i" }}</dd>{% endif %}
-  {% if invoice.status == 'void' %}<dt class="col-5 col-md-2">Voided</dt><dd class="col-7 col-md-10">{{ invoice.voided_at|date:"d M Y H:i" }}: {{ invoice.void_reason }}</dd>{% endif %}
-</dl>
-<div class="table-responsive">
-<table class="table table-sm align-middle">
-  <thead><tr><th>Description</th><th class="text-end">Qty</th><th class="text-end">Base</th><th class="text-end">Prov. tax</th><th class="text-end">GST</th><th class="text-end">Adv. tax</th><th class="text-end">Total</th></tr></thead>
-  <tbody>
-  {% for line in lines %}
-  <tr><td>{{ line.description }}</td><td class="text-end">{{ line.qty }}</td><td class="text-end">{{ line.base }}</td><td class="text-end">{{ line.prov_tax }}</td><td class="text-end">{{ line.gst }}</td><td class="text-end">{{ line.adv_tax }}</td><td class="text-end">{{ line.line_total }}</td></tr>
-  {% endfor %}
-  </tbody>
-  <tfoot class="table-group-divider">
-    <tr><th colspan="2">Totals</th><td class="text-end">{{ invoice.subtotal }}</td><td class="text-end">{{ invoice.prov_tax }}</td><td class="text-end">{{ invoice.gst }}</td><td class="text-end">{{ invoice.adv_tax }}</td><td></td></tr>
-    <tr><th colspan="6" class="text-end">Rounding</th><td class="text-end">{{ invoice.rounding }}</td></tr>
-    <tr><th colspan="6" class="text-end">Grand total</th><th class="text-end">{{ invoice.total }}</th></tr>
-    <tr><th colspan="6" class="text-end">Balance</th><th class="text-end">{{ invoice.balance }}</th></tr>
-  </tfoot>
-</table>
+{% include "billing/_nav.html" %}
+
+<div class="panel-card mb-3">
+  <div class="panel-card-head">Details</div>
+  <div class="panel-card-body">
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <dl class="kv">
+          <dt>Customer</dt><dd>{{ invoice.customer.customer_id }} {{ invoice.customer.name }}</dd>
+          <dt>Username</dt><dd>{{ invoice.service.pppoe_username|default:"-" }}</dd>
+          <dt>Kind</dt><dd>{{ invoice.get_kind_display }}</dd>
+        </dl>
+      </div>
+      <div class="col-12 col-md-6">
+        <dl class="kv">
+          <dt>Issued</dt><dd>{{ invoice.issue_date|date:"d-m-Y" }}</dd>
+          <dt>Due</dt><dd>{{ invoice.due_date|date:"d-m-Y" }}</dd>
+          {% if invoice.period_from %}<dt>Period</dt><dd>{{ invoice.period_from|date:"d-m-Y H:i" }} to {{ invoice.period_to|date:"d-m-Y H:i" }}</dd>{% endif %}
+          {% if invoice.status == 'void' %}<dt>Voided</dt><dd>{{ invoice.voided_at|date:"d-m-Y H:i" }}: {{ invoice.void_reason }}</dd>{% endif %}
+        </dl>
+      </div>
+    </div>
+  </div>
 </div>
 
-<h3 class="h6 mt-4">Payments</h3>
-<div class="table-responsive">
-<table class="table table-sm">
-  <thead><tr><th>Received</th><th>Method</th><th>Reference</th><th>By</th><th class="text-end">Amount</th></tr></thead>
-  <tbody>
-  {% for p in payments %}
-  <tr><td>{{ p.received_on|date:"d M Y H:i" }}</td><td>{{ p.get_method_display }}</td><td>{{ p.reference }}</td><td>{{ p.received_by.username|default:"-" }}</td><td class="text-end">{{ p.amount }}</td></tr>
-  {% empty %}
-  <tr><td colspan="5" class="text-muted">No payments.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="table-card mb-3">
+  <table class="table align-middle mb-0 table-mobile">
+    <thead><tr><th>Description</th><th class="text-end">Qty</th><th class="text-end">Base</th><th class="text-end">Prov. tax</th><th class="text-end">GST</th><th class="text-end">Adv. tax</th><th class="text-end">Total</th></tr></thead>
+    <tbody>
+    {% for line in lines %}
+    <tr>
+      <td data-label="Description">{{ line.description }}</td>
+      <td data-label="Qty" class="text-end">{{ line.qty|floatformat:"-2" }}</td>
+      <td data-label="Base" class="text-end">{{ line.base|floatformat:"2g" }}</td>
+      <td data-label="Prov. tax" class="text-end">{{ line.prov_tax|floatformat:"2g" }}</td>
+      <td data-label="GST" class="text-end">{{ line.gst|floatformat:"2g" }}</td>
+      <td data-label="Adv. tax" class="text-end">{{ line.adv_tax|floatformat:"2g" }}</td>
+      <td data-label="Total" class="text-end">{{ line.line_total|floatformat:"2g" }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-12 col-lg-6 order-lg-2">
+    <div class="panel-card">
+      <div class="panel-card-head">Totals</div>
+      <div class="panel-card-body">
+        <dl class="kv">
+          <dt>Subtotal</dt><dd class="text-end">Rs {{ invoice.subtotal|floatformat:"2g" }}</dd>
+          <dt>Provincial tax</dt><dd class="text-end">Rs {{ invoice.prov_tax|floatformat:"2g" }}</dd>
+          <dt>GST</dt><dd class="text-end">Rs {{ invoice.gst|floatformat:"2g" }}</dd>
+          <dt>Advance tax</dt><dd class="text-end">Rs {{ invoice.adv_tax|floatformat:"2g" }}</dd>
+          <dt>Rounding</dt><dd class="text-end">Rs {{ invoice.rounding|floatformat:"2g" }}</dd>
+          <dt>Grand total</dt><dd class="text-end fw-bold">Rs {{ invoice.total|floatformat:"2g" }}</dd>
+          <dt>Balance</dt><dd class="text-end fw-bold">Rs {{ invoice.balance|floatformat:"2g" }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-6 order-lg-1">
+    <div class="panel-card">
+      <div class="panel-card-head">Payments</div>
+      <div class="panel-card-body p-0">
+        {% if payments %}
+        <table class="table align-middle mb-0 table-mobile">
+          <thead><tr><th>Received</th><th>Method</th><th>Reference</th><th>By</th><th class="text-end">Amount</th></tr></thead>
+          <tbody>
+          {% for p in payments %}
+          <tr>
+            <td data-label="Received">{{ p.received_on|date:"d-m-Y H:i" }}</td>
+            <td data-label="Method">{{ p.get_method_display }}</td>
+            <td data-label="Reference">{{ p.reference|default:"-" }}</td>
+            <td data-label="By">{{ p.received_by.username|default:"-" }}</td>
+            <td data-label="Amount" class="text-end">Rs {{ p.amount|floatformat:"2g" }}</td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state"><i class="bi bi-inbox"></i><p>No payments yet.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
 </div>
 
 {% if invoice.status != 'void' and invoice.status != 'paid' %}
 <div class="row g-3">
   <div class="col-12 col-lg-6">
-    <form method="post" action="{% url 'billing:invoice_pay' invoice.pk %}" class="card card-body">{% csrf_token %}
-      <h3 class="h6">Record payment</h3>
-      <div class="mb-2"><label class="form-label" for="pay-amount">Amount</label><input id="pay-amount" name="amount" type="number" step="0.01" min="0.01" max="{{ invoice.balance }}" value="{{ invoice.balance }}" class="form-control" required></div>
-      <div class="mb-2"><label class="form-label" for="pay-method">Method</label><select id="pay-method" name="method" class="form-select">{% for value, label in pay_form.fields.method.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
-      <div class="mb-2"><label class="form-label" for="pay-ref">Reference</label><input id="pay-ref" name="reference" maxlength="80" class="form-control"></div>
-      <button class="btn btn-primary">Record payment</button>
+    <form method="post" action="{% url 'billing:invoice_pay' invoice.pk %}" class="panel-card">{% csrf_token %}
+      <div class="panel-card-head">Record payment</div>
+      <div class="panel-card-body">
+        <div class="row g-3">
+          <div class="col-12 col-md-6"><label class="form-label" for="pay-amount">Amount</label><input id="pay-amount" name="amount" type="number" step="0.01" min="0.01" max="{{ invoice.balance }}" value="{{ invoice.balance }}" class="form-control" required></div>
+          <div class="col-12 col-md-6"><label class="form-label" for="pay-method">Method</label><select id="pay-method" name="method" class="form-select">{% for value, label in pay_form.fields.method.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+          <div class="col-12"><label class="form-label" for="pay-ref">Reference</label><input id="pay-ref" name="reference" maxlength="80" class="form-control"></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary"><i class="bi bi-check2"></i> Record payment</button></div>
+      </div>
     </form>
   </div>
   {% if not payments %}
   <div class="col-12 col-lg-6">
-    <form method="post" action="{% url 'billing:invoice_void' invoice.pk %}" class="card card-body" onsubmit="return confirm('Void this invoice?')">{% csrf_token %}
-      <h3 class="h6">Void invoice</h3>
-      <div class="mb-2"><label class="form-label" for="void-reason">Reason</label><input id="void-reason" name="reason" maxlength="200" class="form-control" required></div>
-      <button class="btn btn-outline-danger">Void</button>
+    <form method="post" action="{% url 'billing:invoice_void' invoice.pk %}" class="panel-card" onsubmit="return confirm('Void this invoice?')">{% csrf_token %}
+      <div class="panel-card-head">Void invoice</div>
+      <div class="panel-card-body">
+        <label class="form-label" for="void-reason">Reason</label>
+        <input id="void-reason" name="reason" maxlength="200" class="form-control" required>
+        <div class="form-actions"><button class="btn btn-outline-danger"><i class="bi bi-x-circle"></i> Void</button></div>
+      </div>
     </form>
   </div>
   {% endif %}

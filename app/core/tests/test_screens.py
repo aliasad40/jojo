@@ -7,6 +7,7 @@ import pytest
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
+from django.test import Client
 from django.urls import reverse
 from PIL import Image
 
@@ -65,6 +66,21 @@ def test_admin_opens_every_settings_tab(admin_client):
 
 
 # ---- settings validation ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_login_background_upload_and_backup_alerts(admin_client):
+    r = admin_client.post(f"{SETTINGS}?tab=company", company_data(login_background=image_file("GIF")))
+    assert "login_background" in r.context["form"].errors
+    r = admin_client.post(f"{SETTINGS}?tab=company", company_data(login_background=image_file("JPEG", name="../x")))
+    assert r.status_code == 302
+    bg = SiteSettings.load().login_background.name
+    assert bg.startswith("branding/login-bg") and bg.endswith(".jpg")
+    page = Client().get(reverse("core:login")).content.decode()
+    assert "has-bg" in page and "XYZ Networks" in page
+    r = admin_client.post(f"{SETTINGS}?tab=notifications", notif_data(backup_alerts="on"))
+    assert r.status_code == 302 and SiteSettings.load().backup_alerts
+    assert AuditLog.objects.filter(action="settings.notifications").latest("at").after["backup_alerts"] is True
 
 
 @pytest.mark.django_db

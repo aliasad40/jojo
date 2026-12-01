@@ -14,4 +14,5 @@ urlpatterns = [
     path("<int:pk>/pdf/", views.invoice_pdf, name="invoice_pdf"),
     path("payments/", views.payments, name="payments"),
     path("cash/", views.cash_summary, name="cash_summary"),
+    path("finance/", views.finance, name="finance"),
 ]

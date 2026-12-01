@@ -14,6 +14,7 @@ from customers.models import Area, City, Customer
 
 ROLE_CHOICES = [(r, r) for r in ALL_ROLES]
 LOGO_MAX_BYTES = 1024 * 1024
+LOGIN_BG_MAX_BYTES = 3 * 1024 * 1024
 # First character alphanumeric so the value can never be read as an rsync/ssh option.
 OFFSITE_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:/[A-Za-z0-9._/-]*")
 
@@ -42,13 +43,14 @@ class CompanyForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = SiteSettings
         fields = [
-            "company_name", "short_code", "logo", "ntn", "strn",
+            "company_name", "short_code", "logo", "login_background", "ntn", "strn",
             "prov_tax_authority", "prov_tax_reg_no", "address", "phone", "email",
         ]  # fmt: skip
         widgets = {"address": forms.Textarea(attrs={"rows": 3})}
         help_texts = {
             "short_code": "2 to 6 lowercase letters, used in PPPoE usernames.",
             "logo": "PNG or JPEG, 1 MB max.",
+            "login_background": "Picture behind the login box. PNG or JPEG, 3 MB max. A dark shade is added on top.",
         }
 
     def clean_short_code(self):
@@ -64,15 +66,23 @@ class CompanyForm(BootstrapMixin, forms.ModelForm):
         return value
 
     def clean_logo(self):
-        logo = self.cleaned_data.get("logo")
-        if isinstance(logo, UploadedFile):
-            if logo.size > LOGO_MAX_BYTES:
-                raise ValidationError("The logo must be 1 MB or smaller.")
-            fmt = getattr(getattr(logo, "image", None), "format", None)  # set by forms.ImageField after Pillow check
-            if fmt not in ("PNG", "JPEG"):
-                raise ValidationError("The logo must be a PNG or JPEG image.")
-            logo.name = "logo.png" if fmt == "PNG" else "logo.jpg"
-        return logo
+        return clean_image(self.cleaned_data.get("logo"), LOGO_MAX_BYTES, "The logo", "logo")
+
+    def clean_login_background(self):
+        upload = self.cleaned_data.get("login_background")
+        return clean_image(upload, LOGIN_BG_MAX_BYTES, "The login picture", "login-bg")
+
+
+def clean_image(upload, max_bytes, what, stem):
+    """Size and Pillow-verified type check for a new upload; stores it under a fixed safe name."""
+    if isinstance(upload, UploadedFile):
+        if upload.size > max_bytes:
+            raise ValidationError(f"{what} must be {max_bytes // (1024 * 1024)} MB or smaller.")
+        fmt = getattr(getattr(upload, "image", None), "format", None)  # set by forms.ImageField after Pillow check
+        if fmt not in ("PNG", "JPEG"):
+            raise ValidationError(f"{what} must be a PNG or JPEG image.")
+        upload.name = f"{stem}.png" if fmt == "PNG" else f"{stem}.jpg"
+    return upload
 
 
 class TaxBillingForm(BootstrapMixin, forms.ModelForm):
@@ -114,7 +124,12 @@ class NotificationsForm(BootstrapMixin, forms.ModelForm):
 
     class Meta:
         model = SiteSettings
-        fields = ["telegram_chat_id", "smtp_host", "smtp_port", "smtp_user", "smtp_from", "smtp_tls", "alert_email_to"]
+        fields = [
+            "telegram_chat_id", "smtp_host", "smtp_port", "smtp_user", "smtp_from", "smtp_tls", "alert_email_to",
+            "backup_alerts",
+        ]  # fmt: skip
+        widgets = {"backup_alerts": forms.CheckboxInput(attrs={"role": "switch"})}
+        labels = {"backup_alerts": "Backup alerts"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -129,7 +144,10 @@ class NotificationsForm(BootstrapMixin, forms.ModelForm):
         self.bootstrap()
 
     def main_fields(self):
-        return [f for f in self.visible_fields() if not f.name.startswith("rule_")]
+        return [f for f in self.visible_fields() if not f.name.startswith("rule_") and f.name != "backup_alerts"]
+
+    def backup_fields(self):
+        return [self["backup_alerts"]]
 
     def rule_fields(self):
         return [self[f"rule_{key}"] for key in default_alert_rules()]

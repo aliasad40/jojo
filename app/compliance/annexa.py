@@ -10,6 +10,8 @@ import ipaddress
 import os
 import re
 import subprocess
+import time
+from collections import deque
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -41,10 +43,17 @@ ANNEX_A_COLUMNS = [
 NOT_FOUND = "Not found"
 NOT_AVAILABLE = "Not available"
 PKT = ZoneInfo("Asia/Karachi")
+UTC = ZoneInfo("UTC")
 TIME_FORMAT = "%d-%m-%Y %H:%M:%S"
 MAX_WINDOW = timedelta(hours=24)
 MERGE_GAP = timedelta(minutes=30, seconds=60)  # router active timeout (30 min) + 60 s
-NFDUMP_TIMEOUT = 300
+# Seconds for all nfdump runs of one search, below gunicorn's 120 s so the user gets a clear message, not a 502.
+NFDUMP_TIMEOUT = 100
+PROTOCOLS = ("TCP", "UDP")
+LATEST_WINDOW = timedelta(hours=1)  # default screen: latest connections
+LATEST_LIMIT = 500
+FILE_SLACK = MERGE_GAP + timedelta(minutes=10)  # active timeout + one 5-minute rotation + margin
+CLOCK_SLACK = timedelta(minutes=5)  # router vs server clock
 
 # Phase 0 confirms these against the installed nfdump: the output tokens (start, end, proto, src ip, src port,
 # NAT src ip, NAT src port, dst ip, dst port; comma separated) and the filter keywords for the post-NAT source.
@@ -81,41 +90,83 @@ class Flow:
     end: datetime | None  # None = "Not available" (syslog source)
 
 
-@dataclass(frozen=True)
-class Criteria:
-    """One validated search field. Only these values ever reach an nfdump filter."""
+def _ip(value):
+    if not isinstance(value, str):  # ipaddress would turn an int into an address
+        raise ValueError("bad ip")
+    return str(ipaddress.ip_address(value)) if value else ""
 
-    field: str  # public | private | dest
-    ip: str
-    port: int | None = None
+
+def _check_port(value):
+    if value is not None and (type(value) is not int or not 1 <= value <= 65535):
+        raise ValueError("bad port")
+
+
+@dataclass(frozen=True)
+class Filters:
+    """Validated Annex-A filters, all combined with AND. Only these values ever reach an nfdump filter."""
+
+    proto: str = ""  # "", TCP or UDP
+    private_ip: str = ""
+    private_port: int | None = None
+    public_ip: str = ""
+    public_port: int | None = None
+    dest_ip: str = ""
+    dest_port: int | None = None
+    apps: frozenset = frozenset()  # {(protocol, dest port)} of one PortAppMap label
+    unattributed: bool = False  # only flows with no radacct session ("Not found")
 
     def __post_init__(self):
-        if self.field not in ("public", "private", "dest"):
-            raise ValueError("bad field")
-        object.__setattr__(self, "ip", str(ipaddress.ip_address(self.ip)))  # ValueError on anything else
-        if self.port is not None:
-            if self.field != "public" or type(self.port) is not int or not 0 <= self.port <= 65535:
-                raise ValueError("bad port")
+        if self.proto not in ("", *PROTOCOLS):
+            raise ValueError("bad protocol")
+        for name in ("private_ip", "public_ip", "dest_ip"):
+            object.__setattr__(self, name, _ip(getattr(self, name)))
+        for name in ("private_port", "public_port", "dest_port"):
+            _check_port(getattr(self, name))
+        apps = frozenset(self.apps)
+        for proto, port in apps:
+            if proto not in ("tcp", "udp"):
+                raise ValueError("bad app protocol")
+            _check_port(port)
+        object.__setattr__(self, "apps", apps)
+        if type(self.unattributed) is not bool:
+            raise ValueError("bad unattributed flag")
 
     def nfdump_filter(self):
-        if self.field == "private":
-            return f"src ip {self.ip}"
-        if self.field == "dest":
-            return f"dst ip {self.ip}"
-        if self.port is None:  # NAT source or plain source (static public IP)
-            return f"(src ip {self.ip} or {NFDUMP_NAT_IP} {self.ip})"
-        return (
-            f"((src ip {self.ip} and src port {self.port}) or "
-            f"({NFDUMP_NAT_IP} {self.ip} and {NFDUMP_NAT_PORT} {self.port}))"
-        )
+        parts = []
+        if self.proto:
+            parts.append(f"proto {self.proto.lower()}")
+        if self.private_ip:
+            parts.append(f"src ip {self.private_ip}")
+        if self.private_port is not None:
+            parts.append(f"src port {self.private_port}")
+        if self.public_ip or self.public_port is not None:  # NAT source, or plain source (static public IP)
+            plain, nat = [], []
+            if self.public_ip:
+                plain.append(f"src ip {self.public_ip}")
+                nat.append(f"{NFDUMP_NAT_IP} {self.public_ip}")
+            if self.public_port is not None:
+                plain.append(f"src port {self.public_port}")
+                nat.append(f"{NFDUMP_NAT_PORT} {self.public_port}")
+            parts.append(f"(({' and '.join(plain)}) or ({' and '.join(nat)}))")
+        if self.dest_ip:
+            parts.append(f"dst ip {self.dest_ip}")
+        if self.dest_port is not None:
+            parts.append(f"dst port {self.dest_port}")
+        if self.apps:
+            parts.append("(" + " or ".join(f"(proto {p} and dst port {n})" for p, n in sorted(self.apps)) + ")")
+        return " and ".join(parts) or "any"
 
     def matches(self, f):
-        if self.field == "private":
-            return f.src == self.ip
-        if self.field == "dest":
-            return f.dst == self.ip
-        return any(ip == self.ip and (self.port is None or port == self.port) for ip, port in
-                   ((f.pub, f.pport), (f.src, f.sport)))
+        """Python side of nfdump_filter: syslog routers, and a re-check of nfdump output."""
+
+        def ok(want, got):
+            return want in ("", None) or want == got
+
+        return (ok(self.proto, f.proto) and ok(self.private_ip, f.src) and ok(self.private_port, f.sport)
+                and ok(self.dest_ip, f.dst) and ok(self.dest_port, f.dport)
+                and any(ok(self.public_ip, ip) and ok(self.public_port, port)
+                        for ip, port in ((f.pub, f.pport), (f.src, f.sport)))
+                and (not self.apps or (f.proto.lower(), f.dport) in self.apps))
 
 
 def _port(value):
@@ -133,22 +184,22 @@ def fmt_time(dt):
 # ---------------------------------------------------------------- flow source (nfdump)
 
 
-def nfdump_argv(directory, start, end, criteria, limit):
-    if not isinstance(criteria, Criteria):
-        raise TypeError("criteria must be a validated Criteria")
+def nfdump_argv(path, start, end, filters, limit):
+    if not isinstance(filters, Filters):
+        raise TypeError("filters must be a validated Filters")
     window = "-".join(timezone.localtime(t, PKT).strftime("%Y/%m/%d.%H:%M:%S") for t in (start, end))
-    return ["nfdump", "-R", str(directory), "-t", window, "-q", "-c", str(int(limit)), "-o", NFDUMP_FORMAT,
-            criteria.nfdump_filter()]
+    return ["nfdump", "-r", str(path), "-t", window, "-q", "-c", str(int(limit)), "-o", NFDUMP_FORMAT,
+            filters.nfdump_filter()]
 
 
-def run_nfdump(argv):
+def run_nfdump(argv, timeout=NFDUMP_TIMEOUT):
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=NFDUMP_TIMEOUT, check=False,
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False,
                               env={**os.environ, "TZ": "Asia/Karachi"})
     except FileNotFoundError as exc:
         raise ComplianceError("nfdump is not installed on this server.") from exc
     except subprocess.TimeoutExpired as exc:
-        raise ComplianceError("nfdump timed out; narrow the time window.") from exc
+        raise ComplianceError("nfdump timed out; narrow the time window or add filters.") from exc
     if proc.returncode != 0:
         raise ComplianceError(f"nfdump failed: {proc.stderr.strip()[:200]}")
     return proc.stdout
@@ -191,15 +242,48 @@ def merge_split(flows):
     return merged
 
 
-def nfdump_flows(router, criteria, start, end, limit):
+def flow_files(router, start, end):
+    """nfcapd files that can hold flows starting in [start, end], newest first by close time (mtime).
+
+    A flow is exported at the latest one active timeout after it starts, into the file open at that moment, so
+    only files closed between start and end + FILE_SLACK are read. For the latest view that is the last hour's
+    twelve 5-minute files. (Files restored with fresh mtimes are queried offline, see the archive README.)
+    """
     base = settings.ICPANEL_FLOW_DIR / router
-    # nfcapd -S 1 day directories; both PKT and UTC dates, as nfcapd names files in the server's local time.
-    days = sorted({t.astimezone(tz).date() for t in (start, end) for tz in (PKT, ZoneInfo("UTC"))})
-    flows = []
+    last = end + FILE_SLACK
+    lo, hi = (start - CLOCK_SLACK).timestamp(), last.timestamp()
+    # nfcapd -S 1 day directories are named in the server's local time: look at both PKT and UTC dates.
+    days = {t.astimezone(tz).date() for t in (start, end, last) for tz in (PKT, UTC)}
+    found = []
     for day in days:
         directory = base / f"{day:%Y/%m/%d}"
         if directory.is_dir():
-            flows += parse_nfdump(run_nfdump(nfdump_argv(directory, start, end, criteria, limit)), router)
+            for path in directory.glob("nfcapd.*"):
+                mtime = path.stat().st_mtime
+                if "current" not in path.name and lo <= mtime <= hi:
+                    found.append((mtime, path.name, path))
+    return [path for *_, path in sorted(found, reverse=True)]
+
+
+def nfdump_flows(router, filters, start, end, limit, keep, newest_first=True, deadline=None):
+    """Read the window's files one at a time (newest first by default) and stop once more than limit flows match.
+
+    shortcut: ordering is by file, so a long flow in an older file can start later than the cut; fine for a
+    24 h compliance window, upgrade to a full read + sort if exact top-N by start time is ever required.
+    """
+    files = flow_files(router, start, end)
+    if not newest_first:
+        files.reverse()
+    deadline = deadline or time.monotonic() + NFDUMP_TIMEOUT
+    flows = []
+    for path in files:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ComplianceError("nfdump timed out; narrow the time window or add filters.")
+        text = run_nfdump(nfdump_argv(path, start, end, filters, limit + 1), timeout=remaining)
+        flows += [f for f in parse_nfdump(text, router) if start <= f.start <= end and keep(f)]
+        if len(flows) > limit:
+            break
     return merge_split(flows)
 
 
@@ -230,71 +314,141 @@ def open_log(path):
     return None
 
 
-def syslog_flows(router, criteria, start, end, limit):
-    flows = []
+def reverse_lines(path, block=1 << 16):
+    """Lines of a plain text file, last line first, read backwards in blocks (today's log is still growing)."""
+    with open(path, "rb") as fh:
+        pos = fh.seek(0, os.SEEK_END)
+        tail = b""
+        while pos > 0:
+            step = min(block, pos)
+            pos -= step
+            fh.seek(pos)
+            lines = (fh.read(step) + tail).split(b"\n")
+            tail = lines.pop(0)
+            for line in reversed(lines):
+                if line.rstrip(b"\r"):
+                    yield line.rstrip(b"\r").decode("utf-8", "replace")
+        if tail.rstrip(b"\r"):
+            yield tail.rstrip(b"\r").decode("utf-8", "replace")
+
+
+MAX_LOG_LINE = 2048  # a MikroTik connection log line is ~300 chars; longer lines are noise or abuse (regex cost)
+
+
+def _srcnat_flows(lines, router):
+    for line in lines:
+        if len(line) <= MAX_LOG_LINE and "icnat" in line:
+            f = parse_srcnat(line, router)
+            if f:
+                yield f
+
+
+def syslog_flows(router, filters, start, end, limit, keep, newest_first=True):
+    """srcnat log flows in [start, end]. Newest first reads a plain (today's) file backwards and stops early;
+    a gzipped day is read forwards keeping only its newest matches. Lines are in receive-time order."""
     day, last = timezone.localtime(start, PKT).date(), timezone.localtime(end, PKT).date()
-    while day <= last and len(flows) < limit:
-        fh = open_log(settings.ICPANEL_SYSLOG_DIR / router / f"{day}.log")
-        if fh:
-            with fh:
-                for line in fh:
-                    if "icnat" not in line:
-                        continue
-                    f = parse_srcnat(line, router)
-                    if f and start <= f.start <= end and criteria.matches(f):
-                        flows.append(f)
-                        if len(flows) >= limit:
-                            break
+    days = []
+    while day <= last:
+        days.append(day)
         day += timedelta(days=1)
+    if newest_first:
+        days.reverse()
+    flows = []
+    for day in days:
+        need = limit + 1 - len(flows)
+        if need <= 0:
+            break
+        path = settings.ICPANEL_SYSLOG_DIR / router / f"{day}.log"
+        if newest_first and path.exists():
+            for f in _srcnat_flows(reverse_lines(path), router):
+                if f.start < start:
+                    break
+                if f.start <= end and keep(f):
+                    flows.append(f)
+                    if len(flows) > limit:
+                        break
+            continue
+        fh = open_log(path)
+        if fh is None:
+            continue
+        kept = deque(maxlen=need)
+        with fh:
+            for f in _srcnat_flows(fh, router):
+                if f.start > end:
+                    break
+                if f.start >= start and keep(f):
+                    kept.append(f)
+                    if not newest_first and len(kept) >= need:
+                        break
+        flows += reversed(kept) if newest_first else kept
     return flows
 
 
 # ---------------------------------------------------------------- attribution and search
 
 
-def attribute(flows):
-    """Annex-A rows: radacct on the same router + framed IP with start <= flow < coalesce(stop, now)."""
-    if not flows:
-        return []
-    now = timezone.now()
-    lo, hi = min(f.start for f in flows), max(f.start for f in flows)
-    port_map = {(p.protocol, p.port): p.label for p in PortAppMap.objects.all()}
-    sessions, customers, versions = {}, {}, {}
-    rows = []
-    for f in flows:
+class AnnexRow(list):
+    """One Annex-A row in ANNEX_A_COLUMNS order; customer_pk links the subscriber cell on screen."""
+
+    customer_pk = None
+
+
+class Attributor:
+    """radacct on the same router + framed IP with start <= flow < coalesce(stop, now), then the customer snapshot
+    valid at the flow start. Queries are cached per (router, IP) and per customer for one search."""
+
+    def __init__(self, lo, hi):
+        self.lo, self.hi, self.now = lo, hi, timezone.now()
+        self.port_map = {(p.protocol, p.port): p.label for p in PortAppMap.objects.all()}
+        self.sessions, self.customers, self.versions = {}, {}, {}
+
+    def session(self, f):
         key = (f.router, f.src)
-        if key not in sessions:
-            sessions[key] = list(
-                RadAcct.objects.filter(nasipaddress=f.router, framedipaddress=f.src, acctstarttime__lte=hi)
-                .filter(Q(acctstoptime__isnull=True) | Q(acctstoptime__gt=lo))
+        if key not in self.sessions:
+            self.sessions[key] = list(
+                RadAcct.objects.filter(nasipaddress=f.router, framedipaddress=f.src, acctstarttime__lte=self.hi)
+                .filter(Q(acctstoptime__isnull=True) | Q(acctstoptime__gt=self.lo))
                 .order_by("-acctstarttime")
                 .only("username", "acctstarttime", "acctstoptime")
             )
-        session = next((s for s in sessions[key] if s.acctstarttime <= f.start < (s.acctstoptime or now)), None)
-        snap = None
+        return next((s for s in self.sessions[key] if s.acctstarttime <= f.start < (s.acctstoptime or self.now)),
+                    None)
+
+    def row(self, f):
+        session = self.session(f)
+        snap = cid = None
         if session:
             user = session.username
-            if user not in customers:
-                customers[user] = (Service.objects.filter(pppoe_username=user)
-                                   .values_list("customer_id", flat=True).first())
-            cid = customers[user]
+            if user not in self.customers:
+                self.customers[user] = (Service.objects.filter(pppoe_username=user)
+                                        .values_list("customer_id", flat=True).first())
+            cid = self.customers[user]
             if cid is not None:
-                if cid not in versions:  # same half-open rule as CustomerVersion.at, one query per customer
-                    versions[cid] = list(CustomerVersion.objects.filter(customer_id=cid).order_by("-valid_from"))
-                snap = next((v.snapshot for v in versions[cid]
+                if cid not in self.versions:  # same half-open rule as CustomerVersion.at, one query per customer
+                    self.versions[cid] = list(CustomerVersion.objects.filter(customer_id=cid).order_by("-valid_from"))
+                snap = next((v.snapshot for v in self.versions[cid]
                              if v.valid_from <= f.start and (v.valid_to is None or f.start < v.valid_to)), None)
-        label = port_map.get((f.proto.lower(), f.dport))
+        label = self.port_map.get((f.proto.lower(), f.dport))
         app = f"{f.proto} / {label or f.dport}" if f.dport is not None else f.proto
         if session:
             subscriber = f"{snap['customer_id']} / {session.username}" if snap else session.username
         else:
             subscriber = NOT_FOUND
-        rows.append([
+        row = AnnexRow([
             f.src, _blank(f.sport), f.pub, _blank(f.pport), f.dst, _blank(f.dport), app, fmt_time(f.start),
             fmt_time(f.end), subscriber,
             *((snap.get("cnic"), snap.get("address"), snap.get("mobile")) if snap else (NOT_FOUND,) * 3),
         ])
-    return rows
+        row.customer_pk = cid
+        return row
+
+
+def attribute(flows):
+    """Annex-A rows for flows (in the given order)."""
+    if not flows:
+        return []
+    attributor = Attributor(min(f.start for f in flows), max(f.start for f in flows))
+    return [attributor.row(f) for f in flows]
 
 
 def cnic_variants(value):
@@ -302,40 +456,61 @@ def cnic_variants(value):
     return {value, digits, f"{digits[:5]}-{digits[5:12]}-{digits[12:]}"}
 
 
-def resolve_ranges(kind, value, start, end):
-    """Username, Customer ID or CNIC -> [(router ip, framed ip, from, to)] from radacct, clipped to the window."""
-    if kind == "username":
-        users = [value]
-    elif kind == "customer_id":
-        users = list(Service.objects.filter(customer__customer_id=value).values_list("pppoe_username", flat=True))
-    else:
-        users = list(Service.objects.filter(customer__cnic__in=cnic_variants(value))
-                     .values_list("pppoe_username", flat=True))
-    sessions = (RadAcct.objects.filter(username__in=users, framedipaddress__isnull=False, acctstarttime__lt=end)
+IDENTITY_KINDS = ("username", "customer_id", "cnic")
+
+
+def resolve_ranges(identity, start, end):
+    """{username|customer_id|cnic: value} (AND) -> [(router ip, framed ip, from, to)] from radacct, clipped."""
+    users = None
+    for kind, value in identity.items():
+        if kind == "username":
+            found = {value}
+        elif kind == "customer_id":
+            found = set(Service.objects.filter(customer__customer_id=value).values_list("pppoe_username", flat=True))
+        elif kind == "cnic":
+            found = set(Service.objects.filter(customer__cnic__in=cnic_variants(value))
+                        .values_list("pppoe_username", flat=True))
+        else:
+            raise ValueError("bad identity kind")
+        users = found if users is None else users & found
+    sessions = (RadAcct.objects.filter(username__in=users or (), framedipaddress__isnull=False,
+                                       acctstarttime__lt=end)
                 .filter(Q(acctstoptime__isnull=True) | Q(acctstoptime__gt=start)))
     return [(s.nasipaddress, s.framedipaddress, max(s.acctstarttime, start), min(s.acctstoptime or end, end))
             for s in sessions]
 
 
-DIRECT_FIELDS = {"public_ip": "public", "private_ip": "private", "dest_ip": "dest"}
+def search(filters, start, end, *, router=None, identity=None, limit=1000, newest_first=True):
+    """Return (AnnexRow list in ANNEX_A_COLUMNS order, truncated).
 
-
-def search(kind, value, start, end, port=None, limit=1000):
-    """Return (rows in ANNEX_A_COLUMNS order, truncated)."""
+    router: a Nas IP to restrict to (default all routers, inactive too: their old flows still count).
+    identity: {username|customer_id|cnic: value}; resolved to (router, framed IP, time) ranges from radacct first.
+    """
+    if not isinstance(filters, Filters):
+        raise TypeError("filters must be a validated Filters")
     if not timedelta(0) < end - start <= MAX_WINDOW:
         raise ComplianceError("The time window must be more than 0 and at most 24 hours.")
-    routers = {n.ip: n for n in Nas.objects.all()}  # inactive routers too: their old flows still count
-    if kind in DIRECT_FIELDS:
-        crit = Criteria(DIRECT_FIELDS[kind], value, port)
-        targets = [(ip, crit, start, end) for ip in routers]
+    routers = {n.ip: n for n in Nas.objects.all()}
+    if router is not None:
+        routers = {ip: n for ip, n in routers.items() if ip == router}
+    if identity:
+        targets = []
+        for r, ip, t0, t1 in resolve_ranges(identity, start, end):
+            narrowed = replace(filters, private_ip=ip)
+            if r in routers and filters.private_ip in ("", narrowed.private_ip) and t0 < t1:
+                targets.append((r, narrowed, t0, t1))
     else:
-        targets = [(r, Criteria("private", ip), t0, t1) for r, ip, t0, t1 in resolve_ranges(kind, value, start, end)]
+        targets = [(ip, filters, start, end) for ip in routers]
+    attributor = Attributor(start, end)
     flows = []
-    for router, crit, t0, t1 in targets:
-        nas = routers.get(router)
-        if nas is None:
-            continue
-        source = syslog_flows if nas.annex_a_source == Nas.SOURCE_SYSLOG else nfdump_flows
-        flows += source(router, crit, t0, t1, limit + 1)
-    flows.sort(key=lambda f: f.start)
-    return attribute(flows[:limit]), len(flows) > limit
+    deadline = time.monotonic() + NFDUMP_TIMEOUT  # one budget for the whole search, not one per router
+    for r, flt, t0, t1 in targets:
+        def keep(f, flt=flt):
+            return flt.matches(f) and not (flt.unattributed and attributor.session(f))
+
+        if routers[r].annex_a_source == Nas.SOURCE_SYSLOG:
+            flows += syslog_flows(r, flt, t0, t1, limit, keep, newest_first)
+        else:
+            flows += nfdump_flows(r, flt, t0, t1, limit, keep, newest_first, deadline=deadline)
+    flows.sort(key=lambda f: f.start, reverse=newest_first)
+    return [attributor.row(f) for f in flows[:limit]], len(flows) > limit

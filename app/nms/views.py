@@ -23,22 +23,45 @@ from radius.models import Nas, RadAcct
 UNPAID = ["unpaid", "partial"]
 
 
+OPEN_TICKETS = ["open", "in_progress"]
+
+
+def _money(value):
+    return f"Rs {value or 0:,.0f}"
+
+
 @login_required
 def dashboard(request):
     now = timezone.now()
+    today = timezone.localdate()
     billed = Invoice.objects.filter(status__in=UNPAID).aggregate(s=Sum("total"))["s"] or Decimal(0)
     paid = Payment.objects.filter(invoice__status__in=UNPAID).aggregate(s=Sum("amount"))["s"] or Decimal(0)
+    collected = Payment.objects.filter(received_on__date=today).aggregate(s=Sum("amount"))["s"]
+    open_tickets = Ticket.objects.filter(status__in=OPEN_TICKETS)
+    # (label, value, icon, colour, url name or "") — the URL is only used when the viewer may open it.
     tiles = [
-        ("Total customers", Customer.objects.filter(status="active").count()),
-        ("Online now", RadAcct.objects.filter(acctstoptime__isnull=True).count()),
+        ("Active customers", Customer.objects.filter(status="active").count(), "people", "primary", "customers:list"),
+        ("Online now", RadAcct.objects.filter(acctstoptime__isnull=True).count(), "wifi", "success", "radius:online"),
         ("Expiring in 3 days", Service.objects.filter(
-            status=Service.STATUS_ACTIVE, expires_at__gte=now, expires_at__lte=now + timedelta(days=3)).count()),
-        ("Unpaid amount", f"Rs {billed - paid:,.2f}"),
-        ("Open tickets", Ticket.objects.filter(status__in=["open", "in_progress"]).count()),
-        ("Routers down", Alert.objects.filter(kind="router_down", resolved_at__isnull=True).count()),
+            status=Service.STATUS_ACTIVE, expires_at__gte=now, expires_at__lte=now + timedelta(days=3)).count(),
+         "hourglass-split", "warning", ""),
+        ("Collected today", _money(collected), "cash-coin", "success", "billing:cash_summary"),
+        ("Outstanding", _money(billed - paid), "receipt", "danger", "billing:invoices"),
+        ("Open tickets", open_tickets.count(), "headset", "info", "helpdesk:tickets"),
+        ("Routers down", Alert.objects.filter(kind="router_down", resolved_at__isnull=True).count(),
+         "hdd-network", "danger", "nms:status"),
     ]
-    alerts = Alert.objects.select_related("nas")[:10]
-    return render(request, "nms/dashboard.html", {"tiles": tiles, "alerts": alerts})
+    tickets = (open_tickets.select_related("customer", "assigned_to")
+               .order_by("priority", "created_at")[:10])  # "high" sorts before "normal": high first, oldest first
+    ticket_counts = {
+        "open": Ticket.objects.filter(status="open").count(),
+        "in_progress": Ticket.objects.filter(status="in_progress").count(),
+        "resolved_today": Ticket.objects.filter(resolved_at__date=today).count(),
+    }
+    alerts = Alert.objects.select_related("nas")[:8]
+    return render(request, "nms/dashboard.html", {
+        "tiles": tiles, "alerts": alerts, "tickets": tickets, "ticket_counts": ticket_counts,
+    })
 
 
 @role_required(OPERATOR)

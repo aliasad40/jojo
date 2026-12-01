@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
-from billing import pdf, services
+from billing import pdf, reports, services
 from billing.forms import (
     CustomerPickForm,
     InvoiceFilterForm,
@@ -16,7 +16,7 @@ from billing.forms import (
     PaymentFilterForm,
     PaymentForm,
 )
-from billing.models import Invoice, Payment
+from billing.models import ZERO, Invoice, Payment
 from core.audit import audit
 from core.roles import OPERATOR, role_required
 from customers.models import Service
@@ -49,8 +49,32 @@ def invoices(request):
             qs = qs.filter(issue_date__gte=f["date_from"])
         if f["date_to"]:
             qs = qs.filter(issue_date__lte=f["date_to"])
+        if f["kind"]:
+            qs = qs.filter(kind=f["kind"])
+        today = timezone.localdate()
+        if f["overdue"]:
+            qs = qs.filter(status__in=reports.OPEN, due_date__lt=today)
+        if f["aging"]:
+            qs = qs.filter(reports.aging_q(f["aging"], today))
     page = Paginator(qs, PAGE_SIZE).get_page(request.GET.get("page"))
-    return render(request, "billing/invoices.html", {"form": form, "page": page})
+    return render(request, "billing/invoices.html", {"form": form, "page": page, "filtered": bool(request.GET)})
+
+
+@role_required(OPERATOR)
+def finance(request):
+    today = timezone.localdate()
+    return render(
+        request,
+        "billing/finance.html",
+        {
+            "today": today,
+            "kpi": reports.finance_summary(today),
+            "aging": reports.aging(today),
+            "by_method": reports.collections_by_method(today),
+            "expiring": reports.expiring_services(),
+            "recent": Payment.objects.select_related("invoice__customer", "received_by")[:10],
+        },
+    )
 
 
 @role_required(OPERATOR)
@@ -181,7 +205,7 @@ def cash_summary(request):
             "by_user": qs.values("received_by__username")
             .annotate(total=Sum("amount"), count=Count("id"))
             .order_by("received_by__username"),
-            "total": qs.aggregate(s=Sum("amount"))["s"] or 0,
+            "total": qs.aggregate(s=Sum("amount"))["s"] or ZERO,
             "count": qs.count(),
         },
     )

@@ -3,6 +3,7 @@ from decimal import Decimal
 from django import forms
 
 from billing.models import Invoice, InvoiceItemType, Payment
+from billing.reports import AGING_BUCKETS
 from customers.models import Customer
 
 STATUS_CHOICES = [("", "Any status"), *Invoice.STATUS]
@@ -12,9 +13,12 @@ DATE = forms.DateInput(attrs={"type": "date"})
 class InvoiceFilterForm(forms.Form):
     q = forms.CharField(required=False, max_length=80, label="Search")
     status = forms.ChoiceField(required=False, choices=STATUS_CHOICES)
+    kind = forms.ChoiceField(required=False, choices=[("", "Any kind"), *Invoice.KINDS])
     customer = forms.CharField(required=False, max_length=12, label="Customer ID")
     date_from = forms.DateField(required=False, widget=DATE)
     date_to = forms.DateField(required=False, widget=DATE)
+    overdue = forms.BooleanField(required=False, label="Overdue only")
+    aging = forms.ChoiceField(required=False, choices=[("", "Any age"), *[(b[0], b[1]) for b in AGING_BUCKETS]])
 
 
 class PaymentFilterForm(forms.Form):

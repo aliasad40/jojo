@@ -1,21 +1,33 @@
 {% extends "base.html" %}
 {% block title %}Log in{% endblock %}
 {% block anonymous %}
-<div class="row justify-content-center">
-  <div class="col-12 col-sm-8 col-md-5 col-lg-4">
-    <div class="text-center mb-4">
-      {% if site.logo %}<img src="{{ site.logo.url }}" alt="" height="56" class="mb-2">{% endif %}
-      <h1 class="h4">{{ site.company_name }}</h1>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-brand">
+      {% if site_settings.logo %}<img class="auth-logo" src="{{ site_settings.logo.url }}" alt="{{ site_settings.company_name }} logo">{% else %}<span class="brand-mark" aria-hidden="true"><i class="bi bi-broadcast"></i></span>{% endif %}
+      <h1>{{ site_settings.company_name }}</h1>
+      <p>Sign in to the ISP panel</p>
     </div>
-    <form method="post" class="card card-body shadow-sm">{% csrf_token %}
-      {% if form.errors %}<div class="alert alert-danger py-2" role="alert">Wrong username or password. After 5 failed tries this username is locked for 15 minutes from your address.</div>{% endif %}
-      <label class="form-label" for="id_username">Username</label>
-      <input class="form-control mb-3" id="id_username" name="username" value="{{ form.username.value|default:'' }}" autocomplete="username" required autofocus>
-      <label class="form-label" for="id_password">Password</label>
-      <input class="form-control mb-3" id="id_password" type="password" name="password" autocomplete="current-password" required>
+    <form method="post">{% csrf_token %}
+      {% if form.errors %}<div class="alert alert-danger py-2 small" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Wrong username or password. After 5 failed tries this username is locked for 15 minutes from your address.</div>{% endif %}
+      <div class="mb-3">
+        <label class="form-label" for="id_username">Username</label>
+        <div class="input-group">
+          <span class="input-group-text" aria-hidden="true"><i class="bi bi-person"></i></span>
+          <input class="form-control" id="id_username" name="username" value="{{ form.username.value|default:'' }}" autocomplete="username" autocapitalize="none" required autofocus>
+        </div>
+      </div>
+      <div class="mb-4">
+        <label class="form-label" for="id_password">Password</label>
+        <div class="input-group">
+          <span class="input-group-text" aria-hidden="true"><i class="bi bi-lock"></i></span>
+          <input class="form-control" id="id_password" type="password" name="password" autocomplete="current-password" required>
+        </div>
+      </div>
       <input type="hidden" name="next" value="{{ next }}">
-      <button class="btn btn-primary w-100">Log in</button>
+      <button class="btn btn-primary btn-lg w-100 fs-6"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Log in</button>
     </form>
   </div>
+  <p class="auth-foot">Authorised staff only. Every login is recorded.</p>
 </div>
 {% endblock %}

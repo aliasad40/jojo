@@ -5,80 +5,168 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tax Invoice {{ invoice.number }}</title>
 <style>
-  @page { size: A4; margin: 14mm; }
-  body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 10pt; color: #000; margin: 0 auto; max-width: 190mm; }
-  h1 { font-size: 16pt; margin: 6px 0; text-align: center; letter-spacing: 1px; }
-  table { width: 100%; border-collapse: collapse; }
-  .head td { vertical-align: top; }
-  .lines th, .lines td { border: 1px solid #999; padding: 4px 6px; }
-  .lines th { background: #eee; }
-  .num { text-align: right; white-space: nowrap; }
-  .meta td { padding: 2px 4px; }
-  .totals td { padding: 2px 6px; }
-  .grand td { font-weight: bold; font-size: 12pt; border-top: 2px solid #000; }
-  .void { color: #b00; font-size: 14pt; text-align: center; font-weight: bold; }
-  footer { margin-top: 18px; font-size: 9pt; }
-  .noprint { margin: 12px 0; text-align: right; }
-  @media print { .noprint { display: none; } }
+  /* One template for print and WeasyPrint PDF. Every block is a fixed-layout table or a box with its own
+     width, and all text wraps inside its cell, so long names or addresses can never overlap. */
+  @page {
+    size: A4;
+    margin: 12mm 12mm 16mm 12mm;
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 7.5pt; color: #555; }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 9pt; line-height: 1.35; color: #111; margin: 0; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  td, th { vertical-align: top; text-align: left; padding: 0; overflow-wrap: anywhere; word-break: break-word; }
+  .wrap { overflow-wrap: anywhere; word-break: break-word; }
+  .muted { color: #555; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Header: logo | company | title + invoice meta */
+  .hdr { margin-bottom: 4mm; border-bottom: 1.5pt solid #1f3b64; }
+  .hdr > tbody > tr > td { padding: 0 3mm 3mm 0; }
+  .hdr > tbody > tr > td:last-child { padding-right: 0; }
+  .logo-box { height: 22mm; }
+  .logo { display: block; max-width: 100%; max-height: 22mm; width: auto; height: auto; object-fit: contain; }
+  .co-name { font-size: 12.5pt; font-weight: bold; color: #1f3b64; margin-bottom: 1mm; }
+  .co-line { font-size: 8.5pt; }
+  .title { font-size: 15pt; font-weight: bold; letter-spacing: .5pt; color: #1f3b64; text-align: right; margin-bottom: 1.5mm; }
+  .meta td { font-size: 8.5pt; padding: .3mm 0; }
+  .meta td.k { color: #555; width: 22mm; }
+  .meta td.v { text-align: right; font-weight: bold; }
+
+  .void { border: 1.5pt solid #b00020; color: #b00020; font-weight: bold; text-align: center; padding: 1.5mm; margin-bottom: 3mm; }
+
+  /* Bill to | summary */
+  .boxes { margin-bottom: 4mm; }
+  .boxes > tbody > tr > td { border: .75pt solid #9aa7b8; padding: 2.5mm 3mm; }
+  .boxes > tbody > tr > td.gap { border: 0; padding: 0; }
+  .box-title { font-size: 8pt; font-weight: bold; text-transform: uppercase; letter-spacing: .4pt; color: #1f3b64; margin-bottom: 1.5mm; }
+  .kv td { padding: .4mm 0; font-size: 8.5pt; }
+  .kv td.k { color: #555; width: 25mm; padding-right: 2mm; }
+  .sum td { padding: .6mm 0; font-size: 9pt; }
+  .sum .big td { font-size: 12pt; font-weight: bold; border-top: .75pt solid #9aa7b8; padding-top: 1.2mm; }
+
+  /* Lines */
+  .lines { margin-bottom: 3mm; }
+  .lines thead { display: table-header-group; }  /* repeat on every page */
+  .lines th { background: #1f3b64; color: #fff; font-size: 8pt; font-weight: bold; padding: 1.6mm 1.5mm; }
+  .lines td { border-bottom: .5pt solid #ccd3dd; padding: 1.4mm 1.5mm; font-size: 8.5pt; }
+  .lines tr, .totals tr { page-break-inside: avoid; break-inside: avoid; }
+  .lines tr.grp td { background: #eef2f7; color: #1f3b64; font-weight: bold; font-size: 8pt; padding: 1.2mm 1.5mm; }
+  .lines .sub { display: block; font-size: 7.5pt; color: #555; }
+
+  /* Totals */
+  .after { page-break-inside: avoid; break-inside: avoid; }
+  .totals { width: 82mm; margin-left: auto; }
+  .totals td { padding: .8mm 1.5mm; font-size: 9pt; }
+  .totals tr.grand td { font-size: 11.5pt; font-weight: bold; border-top: 1.2pt solid #111; border-bottom: 1.2pt solid #111; padding: 1.5mm; }
+  .pay { margin-top: 4mm; border: .75pt solid #9aa7b8; padding: 2.5mm 3mm; font-size: 8.5pt; page-break-inside: avoid; break-inside: avoid; }
+  .foot { margin-top: 4mm; font-size: 8pt; color: #555; text-align: center; }
+
+  @media screen {
+    body { background: #e9edf2; }
+    .sheet { width: 210mm; max-width: 100%; margin: 0 auto 10mm; background: #fff; padding: 12mm; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
+    .noprint { width: 210mm; max-width: 100%; margin: 6mm auto 3mm; text-align: right; }
+    .noprint button { font: inherit; padding: 2mm 5mm; cursor: pointer; }
+  }
+  @media print { .noprint { display: none; } .sheet { padding: 0; } }
 </style>
 </head>
 <body>
-{% if not for_pdf %}<div class="noprint"><button onclick="window.print()">Print</button></div>{% endif %}
-<table class="head">
-  <tr>
-    <td style="width:30%">{% if logo_src %}<img src="{{ logo_src }}" alt="" style="max-height:60px">{% endif %}</td>
+{% if not for_pdf %}<div class="noprint"><button type="button" onclick="window.print()">Print</button></div>{% endif %}
+<div class="sheet">
+
+<table class="hdr">
+  <colgroup>{% if logo_src %}<col style="width:38mm">{% endif %}<col><col style="width:64mm"></colgroup>
+  <tbody><tr>
+    {% if logo_src %}<td><div class="logo-box"><img class="logo" src="{{ logo_src }}" alt="{{ site.company_name }} logo"></div></td>{% endif %}
+    <td class="wrap">
+      <div class="co-name">{{ site.company_name }}</div>
+      {% if site.ntn %}<div class="co-line">NTN: {{ site.ntn }}</div>{% endif %}
+      {% if site.strn %}<div class="co-line">STRN: {{ site.strn }}</div>{% endif %}
+      {% if site.prov_tax_reg_no %}<div class="co-line">{{ site.prov_tax_authority }} Reg. No.: {{ site.prov_tax_reg_no }}</div>{% endif %}
+      {% if site.address %}<div class="co-line">{{ site.address|linebreaksbr }}</div>{% endif %}
+      {% if site.phone %}<div class="co-line">Phone: {{ site.phone }}</div>{% endif %}
+    </td>
     <td>
-      <strong style="font-size:13pt">{{ site.company_name }}</strong><br>
-      {% if site.ntn %}NTN: {{ site.ntn }}<br>{% endif %}
-      {% if site.strn %}STRN: {{ site.strn }}<br>{% endif %}
-      {% if site.prov_tax_reg_no %}{{ site.prov_tax_authority }} Reg. No.: {{ site.prov_tax_reg_no }}<br>{% endif %}
-      {% if site.address %}{{ site.address|linebreaksbr }}<br>{% endif %}
-      {% if site.phone %}Phone: {{ site.phone }}{% endif %}
+      <div class="title">TAX INVOICE</div>
+      <table class="meta">
+        <tr><td class="k">Invoice no.</td><td class="v">{{ invoice.number }}</td></tr>
+        <tr><td class="k">Issue date</td><td class="v">{{ invoice.issue_date|date:"d-m-Y" }}</td></tr>
+        <tr><td class="k">Due date</td><td class="v">{{ invoice.due_date|date:"d-m-Y" }}</td></tr>
+        {% if invoice.period_from %}<tr><td class="k">Period</td><td class="v">{{ invoice.period_from|date:"d-m-Y H:i" }} to {{ invoice.period_to|date:"d-m-Y H:i" }}</td></tr>{% endif %}
+      </table>
     </td>
-  </tr>
+  </tr></tbody>
 </table>
-<h1>Tax Invoice</h1>
-{% if invoice.status == 'void' %}<p class="void">VOID: {{ invoice.void_reason }}</p>{% endif %}
-<table class="meta">
-  <tr>
-    <td style="width:50%;vertical-align:top">
-      <strong>Bill to</strong><br>
-      Customer ID: {{ customer.customer_id }}<br>
-      Name: {{ customer.name }}<br>
-      CNIC: {{ customer.cnic }}<br>
-      NTN: {{ customer.ntn }}<br>
-      Address: {{ customer.address }}<br>
-      Mobile: {{ customer.mobile }}<br>
-      {% if service %}Username: {{ service.pppoe_username }}{% endif %}
+
+{% if invoice.status == 'void' %}<div class="void wrap">VOID: {{ invoice.void_reason }}</div>{% endif %}
+
+<table class="boxes">
+  <colgroup><col style="width:60%"><col style="width:3mm"><col></colgroup>
+  <tbody><tr>
+    <td>
+      <div class="box-title">Bill to</div>
+      <table class="kv">
+        <tr><td class="k">Customer ID</td><td><strong>{{ customer.customer_id }}</strong></td></tr>
+        <tr><td class="k">Name</td><td>{{ customer.name }}</td></tr>
+        <tr><td class="k">CNIC</td><td>{{ customer.cnic|default:"-" }}</td></tr>
+        <tr><td class="k">NTN</td><td>{{ customer.ntn|default:"-" }}</td></tr>
+        <tr><td class="k">Mobile</td><td>{{ customer.mobile|default:"-" }}</td></tr>
+        <tr><td class="k">Address</td><td>{{ customer.address|default:"-"|linebreaksbr }}</td></tr>
+        {% if service %}<tr><td class="k">PPPoE username</td><td>{{ service.pppoe_username }}</td></tr>{% endif %}
+      </table>
     </td>
-    <td style="vertical-align:top">
-      Invoice no.: <strong>{{ invoice.number }}</strong><br>
-      Issue date: {{ invoice.issue_date|date:"d M Y" }}<br>
-      Due date: {{ invoice.due_date|date:"d M Y" }}<br>
-      {% if invoice.period_from %}Billing period: {{ invoice.period_from|date:"d M Y H:i" }} to {{ invoice.period_to|date:"d M Y H:i" }}{% endif %}
+    <td class="gap"></td>
+    <td>
+      <div class="box-title">Summary</div>
+      <table class="sum">
+        <tr><td>Invoice total</td><td class="num">{{ invoice.total|floatformat:"2g" }}</td></tr>
+        <tr><td>Paid</td><td class="num">{{ invoice.amount_paid|floatformat:"2g" }}</td></tr>
+        <tr><td>Status</td><td class="num">{{ invoice.get_status_display }}</td></tr>
+        <tr><td>Pay by</td><td class="num">{{ invoice.due_date|date:"d-m-Y" }}</td></tr>
+        <tr class="big"><td>Balance due (PKR)</td><td class="num">{{ invoice.balance|floatformat:"2g" }}</td></tr>
+      </table>
     </td>
-  </tr>
+  </tr></tbody>
 </table>
-<br>
+
 <table class="lines">
-  <thead><tr><th>Description</th><th class="num">Base</th><th class="num">Provincial tax</th><th class="num">GST</th><th class="num">Advance tax</th><th class="num">Line total</th></tr></thead>
+  <colgroup><col><col style="width:22mm"><col style="width:22mm"><col style="width:20mm"><col style="width:22mm"><col style="width:24mm"></colgroup>
+  <thead><tr><th>Description</th><th class="num">Base</th><th class="num">Provincial tax</th><th class="num">GST</th><th class="num">Advance tax</th><th class="num">Total</th></tr></thead>
+  {% for heading, rows in groups %}
   <tbody>
-  {% for line in lines %}
-  <tr><td>{{ line.description }}{% if line.qty != 1 %} &times; {{ line.qty }}{% endif %}</td><td class="num">{{ line.base }}</td><td class="num">{{ line.prov_tax }}</td><td class="num">{{ line.gst }}</td><td class="num">{{ line.adv_tax }}</td><td class="num">{{ line.line_total }}</td></tr>
-  {% endfor %}
+    <tr class="grp"><td colspan="6">{{ heading }}</td></tr>
+    {% for line in rows %}
+    <tr>
+      <td class="wrap">{{ line.description }}{% if line.qty != 1 %} &times; {{ line.qty|floatformat:"-2" }}{% endif %}{% if line.item_type.code == 'PKG' and invoice.period_from %}<span class="sub">{{ invoice.period_from|date:"d-m-Y H:i" }} to {{ invoice.period_to|date:"d-m-Y H:i" }}</span>{% endif %}</td>
+      <td class="num">{{ line.base|floatformat:"2g" }}</td>
+      <td class="num">{{ line.prov_tax|floatformat:"2g" }}</td>
+      <td class="num">{{ line.gst|floatformat:"2g" }}</td>
+      <td class="num">{{ line.adv_tax|floatformat:"2g" }}</td>
+      <td class="num">{{ line.line_total|floatformat:"2g" }}</td>
+    </tr>
+    {% endfor %}
   </tbody>
+  {% endfor %}
 </table>
-<table class="totals" style="width:50%;margin-left:50%;margin-top:8px">
-  <tr><td>Subtotal</td><td class="num">{{ invoice.subtotal }}</td></tr>
-  <tr><td>Provincial tax ({{ site.prov_tax_authority }})</td><td class="num">{{ invoice.prov_tax }}</td></tr>
-  <tr><td>GST</td><td class="num">{{ invoice.gst }}</td></tr>
-  <tr><td>Advance tax</td><td class="num">{{ invoice.adv_tax }}</td></tr>
-  <tr><td>Rounding</td><td class="num">{{ invoice.rounding }}</td></tr>
-  <tr class="grand"><td>Grand total (PKR)</td><td class="num">{{ invoice.total }}</td></tr>
-</table>
-<footer>
-  {% if site.payment_instructions %}<p>{{ site.payment_instructions|linebreaksbr }}</p>{% endif %}
-  <p>This is a computer-generated invoice.</p>
-</footer>
+
+<div class="after">
+  <table class="totals">
+    <colgroup><col><col style="width:30mm"></colgroup>
+    <tr><td>Subtotal</td><td class="num">{{ invoice.subtotal|floatformat:"2g" }}</td></tr>
+    <tr><td>Provincial tax ({{ site.prov_tax_authority }})</td><td class="num">{{ invoice.prov_tax|floatformat:"2g" }}</td></tr>
+    <tr><td>GST (FBR)</td><td class="num">{{ invoice.gst|floatformat:"2g" }}</td></tr>
+    <tr><td>Advance tax (s.236)</td><td class="num">{{ invoice.adv_tax|floatformat:"2g" }}</td></tr>
+    <tr><td>Rounding</td><td class="num">{{ invoice.rounding|floatformat:"2g" }}</td></tr>
+    <tr class="grand"><td>Grand total (PKR)</td><td class="num">{{ invoice.total|floatformat:"2g" }}</td></tr>
+  </table>
+  {% if site.payment_instructions %}
+  <div class="pay wrap"><div class="box-title">Payment instructions</div>{{ site.payment_instructions|linebreaksbr }}</div>
+  {% endif %}
+  <p class="foot">This is a computer-generated invoice.</p>
+</div>
+
+</div>
 </body>
 </html>

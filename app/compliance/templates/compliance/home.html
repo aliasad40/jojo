@@ -1,12 +1,42 @@
 {% extends "base.html" %}
 {% block title %}Compliance{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Compliance</h1>
-<div class="list-group" style="max-width: 40rem">
-  <a class="list-group-item list-group-item-action" href="{% url 'compliance:connection_logs' %}"><strong>Connection Logs (Annex-A)</strong><br><span class="small text-body-secondary">Search flows by IP, user, Customer ID or CNIC; export Excel, CSV, PDF.</span></a>
-  <a class="list-group-item list-group-item-action" href="{% url 'compliance:annex_b' %}"><strong>Customer Register (Annex-B)</strong><br><span class="small text-body-secondary">Export customers in PTA column order.</span></a>
-  <a class="list-group-item list-group-item-action" href="{% url 'compliance:sessions' %}"><strong>Session History</strong><br><span class="small text-body-secondary">Every PPPoE session of a user.</span></a>
-  <a class="list-group-item list-group-item-action" href="{% url 'compliance:router_logs' %}"><strong>Router Logs</strong><br><span class="small text-body-secondary">Syslog per router and day.</span></a>
-  <a class="list-group-item list-group-item-action" href="{% url 'compliance:archive' %}"><strong>Archive Export</strong><br><span class="small text-body-secondary">One .tar.zst for a date range, for offline retention.</span></a>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-shield-check"></i> Compliance</h1>
+    <p class="page-sub">PTA connection logs, customer register, sessions, router logs and archives</p>
+  </div>
+</div>
+<div class="row g-3">
+  <div class="col-12 col-md-6 col-xl-4">
+    <a class="panel-card d-block text-decoration-none h-100" href="{% url 'compliance:connection_logs' %}"><div class="panel-card-body">
+      <div class="kpi"><div class="kpi-icon bg-primary-subtle text-primary"><i class="bi bi-diagram-3"></i></div>
+      <div><div class="kpi-value fs-6">Connection Logs (Annex-A)</div><div class="kpi-label">Latest connections; filter by IP, port, app, user, Customer ID or CNIC; export Excel, CSV, PDF</div></div></div>
+    </div></a>
+  </div>
+  <div class="col-12 col-md-6 col-xl-4">
+    <a class="panel-card d-block text-decoration-none h-100" href="{% url 'compliance:annex_b' %}"><div class="panel-card-body">
+      <div class="kpi"><div class="kpi-icon bg-success-subtle text-success"><i class="bi bi-person-vcard"></i></div>
+      <div><div class="kpi-value fs-6">Customer Register (Annex-B)</div><div class="kpi-label">Registered customers in PTA column order</div></div></div>
+    </div></a>
+  </div>
+  <div class="col-12 col-md-6 col-xl-4">
+    <a class="panel-card d-block text-decoration-none h-100" href="{% url 'compliance:sessions' %}"><div class="panel-card-body">
+      <div class="kpi"><div class="kpi-icon bg-info-subtle text-info"><i class="bi bi-clock-history"></i></div>
+      <div><div class="kpi-value fs-6">Session History</div><div class="kpi-label">Every PPPoE session of a user</div></div></div>
+    </div></a>
+  </div>
+  <div class="col-12 col-md-6 col-xl-4">
+    <a class="panel-card d-block text-decoration-none h-100" href="{% url 'compliance:router_logs' %}"><div class="panel-card-body">
+      <div class="kpi"><div class="kpi-icon bg-warning-subtle text-warning"><i class="bi bi-journal-code"></i></div>
+      <div><div class="kpi-value fs-6">Router Logs</div><div class="kpi-label">Syslog per router and day</div></div></div>
+    </div></a>
+  </div>
+  <div class="col-12 col-md-6 col-xl-4">
+    <a class="panel-card d-block text-decoration-none h-100" href="{% url 'compliance:archive' %}"><div class="panel-card-body">
+      <div class="kpi"><div class="kpi-icon bg-secondary-subtle text-secondary"><i class="bi bi-archive"></i></div>
+      <div><div class="kpi-value fs-6">Archive Export</div><div class="kpi-label">One .tar.zst for a date range, for offline retention</div></div></div>
+    </div></a>
+  </div>
 </div>
 {% endblock %}

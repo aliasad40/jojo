@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}New customer{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-person-plus" aria-hidden="true"></i> New customer{% if draft.pk %} <span class="badge-status status-draft">{{ draft.reference }}</span>{% endif %}</h1>
+    <p class="page-sub">Step {{ step }} of {{ steps|length }}: {{ steps|slice:step|last }}. Each step is saved as a draft; the Customer ID is given on Create.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-light" href="{% url 'customers:list' %}?status=draft"><i class="bi bi-hourglass-split" aria-hidden="true"></i> Incomplete</a>
+  </div>
+</div>
+
+<div class="panel-card">
+  <div class="panel-card-body">
+    <div class="progress mb-2" role="progressbar" aria-label="Wizard progress" aria-valuenow="{{ progress }}" aria-valuemin="0" aria-valuemax="100" style="height: 6px">
+      <div class="progress-bar" style="width: {{ progress }}%"></div>
+    </div>
+    <ol class="nav nav-pills small flex-nowrap overflow-auto mb-0">
+      {% for name in steps %}
+      <li class="nav-item">
+        {% if forloop.counter == step %}<span class="nav-link active" aria-current="step">{{ forloop.counter }}. {{ name }}</span>
+        {% elif draft.pk and forloop.counter <= reached %}<a class="nav-link" href="{% url 'customers:draft_step' draft.pk forloop.counter %}">{{ forloop.counter }}. {{ name }}</a>
+        {% else %}<span class="nav-link disabled">{{ forloop.counter }}. {{ name }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+</div>
+
+<form method="post" novalidate {% if step == 3 %}enctype="multipart/form-data"{% endif %} class="mt-3">{% csrf_token %}
+  {% include step_template %}
+  <div class="form-actions">
+    {% if step > 1 %}<a class="btn btn-light" href="{% url 'customers:draft_step' draft.pk step|add:'-1' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a>
+    {% else %}<a class="btn btn-light" href="{% url 'customers:list' %}">Cancel</a>{% endif %}
+    {% if step < 4 %}
+    <button class="btn btn-primary">Save and next <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+    {% else %}
+    <button class="btn btn-outline-primary" name="action" value="create"{% if errors and service|length == 0 %} disabled{% endif %}>Create</button>
+    <button class="btn btn-primary" name="action" value="activate"{% if errors and service|length == 0 %} disabled{% endif %}><i class="bi bi-lightning-charge" aria-hidden="true"></i> Create and activate</button>
+    {% endif %}
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}{% if step == 1 %}{% include "customers/_ntn_script.html" %}{% endif %}{% endblock %}

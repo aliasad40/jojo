@@ -1,3 +1,5 @@
+import os
+import uuid
 from decimal import Decimal
 
 from django.conf import settings
@@ -67,13 +69,34 @@ class Package(models.Model):
         return f"{self.upload_mbps}M/{self.download_mbps}M"
 
 
+KYC_EXTENSIONS = (".jpg", ".png", ".pdf")
+
+
+def kyc_upload_to(instance, filename):
+    """Random private name under MEDIA_ROOT/kyc/ (nginx serves only /media/branding/)."""
+    ext = os.path.splitext(filename)[1].lower()
+    return f"kyc/{uuid.uuid4().hex}{ext if ext in KYC_EXTENSIONS else ''}"
+
+
+class RegisteredManager(models.Manager):
+    """Customers that exist for Annex-B, counts and search: everything except unfinished drafts."""
+
+    def get_queryset(self):
+        return super().get_queryset().exclude(status=Customer.STATUS_DRAFT)
+
+
 class Customer(models.Model):
     TYPE_RESIDENTIAL = "Residential"
     TYPE_CORPORATE = "Corporate"
     TYPES = [(TYPE_RESIDENTIAL, TYPE_RESIDENTIAL), (TYPE_CORPORATE, TYPE_CORPORATE)]
-    STATUS = [("active", "Active"), ("closed", "Closed")]
+    STATUS_DRAFT = "draft"
+    STATUS_ACTIVE = "active"
+    STATUS_CLOSED = "closed"
+    STATUS = [(STATUS_DRAFT, "Draft"), (STATUS_ACTIVE, "Active"), (STATUS_CLOSED, "Closed")]
 
-    customer_id = models.CharField("Customer ID", max_length=12, unique=True, editable=False)
+    # Drafts (new-customer wizard) have no Customer ID and may miss address/location until their step is saved.
+    # NULL, not "": many drafts at once must not collide on the unique index.
+    customer_id = models.CharField("Customer ID", max_length=12, unique=True, null=True, editable=False)  # noqa: DJ001
     name = models.CharField(max_length=120)
     mobile = models.CharField(max_length=12)
     alt_contact = models.CharField("Alternate contact", max_length=40, blank=True)
@@ -81,20 +104,42 @@ class Customer(models.Model):
     cnic = models.CharField("CNIC", max_length=15, db_index=True)
     ntn = models.CharField("NTN", max_length=20, default=NTN_NOT_APPLICABLE)
     address = models.TextField()
-    area = models.ForeignKey(Area, on_delete=models.PROTECT)
-    city = models.ForeignKey(City, on_delete=models.PROTECT)
-    latitude = models.DecimalField(max_digits=9, decimal_places=6)
-    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    area = models.ForeignKey(Area, on_delete=models.PROTECT, null=True)
+    city = models.ForeignKey(City, on_delete=models.PROTECT, null=True)
+    latitude = models.DecimalField(max_digits=12, decimal_places=8, null=True)
+    longitude = models.DecimalField(max_digits=12, decimal_places=8, null=True)
     type = models.CharField(max_length=12, choices=TYPES, default=TYPE_RESIDENTIAL)
-    status = models.CharField(max_length=10, choices=STATUS, default="active")
+    status = models.CharField(max_length=10, choices=STATUS, default=STATUS_ACTIVE)
+    cnic_front = models.FileField("CNIC front", upload_to=kyc_upload_to, blank=True)
+    cnic_back = models.FileField("CNIC back", upload_to=kyc_upload_to, blank=True)
+    # Wizard only: {"service": {...ServiceForm data...}, "confirm_duplicate": bool}; emptied on create.
+    draft_data = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    objects = models.Manager()  # first = default manager: admin, FKs and migrations see drafts too
+    registered = RegisteredManager()
 
     class Meta:
         ordering = ["customer_id"]
 
     def __str__(self):
-        return f"{self.customer_id} {self.name}"
+        return f"{self.reference} {self.name}"
+
+    @property
+    def is_draft(self):
+        return self.status == self.STATUS_DRAFT
+
+    @property
+    def reference(self):
+        """Customer ID, or the draft's temporary reference until it gets one."""
+        return self.customer_id or f"Draft #{self.pk}"
+
+    @property
+    def maps_url(self):
+        if self.latitude is None or self.longitude is None:
+            return ""
+        return f"https://www.google.com/maps?q={self.latitude},{self.longitude}"
 
     def annex_b_snapshot(self):
         """Annex-B fields as plain JSON values, keyed as in ANNEX_B_COLUMNS."""

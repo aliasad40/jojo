@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from core.audit import audit
@@ -14,13 +15,14 @@ from customers.models import ANNEX_B_COLUMNS
 from radius.models import RadAcct
 
 from . import annexa
-from .annexa import ANNEX_A_COLUMNS, ComplianceError
+from .annexa import ANNEX_A_COLUMNS, LATEST_LIMIT, LATEST_WINDOW, NOT_FOUND, ComplianceError, Filters
 from .exports import table_response
 from .forms import AnnexBForm, ArchiveForm, ConnectionSearchForm, RouterLogForm, SessionHistoryForm, export_format
 from .models import ArchiveJob
 
 ROW_LIMITS = {None: 1000, "xlsx": 100_000, "csv": 100_000, "pdf": 5000}
 LOG_LINE_CAP = 2000
+TEMPLATE = "compliance/connection_logs.html"
 
 
 @role_required(COMPLIANCE)
@@ -31,31 +33,41 @@ def home(request):
 @role_required(COMPLIANCE)
 @require_http_methods(["GET", "POST"])
 def connection_logs(request):
-    """Annex-A search. POST, so CNICs and IPs stay out of URLs and access logs."""
-    form = ConnectionSearchForm(request.POST or None)
-    rows, truncated = None, False
-    if request.method == "POST" and form.is_valid():
+    """Annex-A. GET shows the latest connections (no personal inputs). Filtered searches and exports are POST, so
+    CNICs and IPs stay out of URLs and access logs, and a link from another site cannot trigger an export."""
+    if request.method == "GET":
+        form = ConnectionSearchForm()
+        end = timezone.now()
+        start, filters, router, identity, sort, fmt = end - LATEST_WINDOW, Filters(), None, None, "desc", None
+        limit, action, inputs = LATEST_LIMIT, "compliance.annex_a_latest", {"window": "1h"}
+    else:
+        form = ConnectionSearchForm(request.POST)
+        if not form.is_valid():
+            return render(request, TEMPLATE, {"form": form, "limits": ROW_LIMITS, "limit": ROW_LIMITS[None]})
         d = form.cleaned_data
         fmt = export_format(request.POST.get("export"))
+        start, end, filters, sort = d["start"], d["end"], d["filters"], d["sort"]
+        router, identity = (d["router"].ip if d["router"] else None), form.identity()
         limit = ROW_LIMITS[fmt]
-        inputs = {"kind": d["kind"], "value": d["value"], "port": d["port"],
-                  "start": d["start"].isoformat(), "end": d["end"].isoformat(), "format": fmt or "screen"}
-        try:
-            rows, truncated = annexa.search(d["kind"], d["value"], d["start"], d["end"], d["port"], limit)
-            if fmt:
-                response = table_response(fmt, "annex-a", "Annex-A", ANNEX_A_COLUMNS, rows)
-        except ComplianceError as exc:
-            audit(request, "compliance.annex_a_error", after={**inputs, "error": str(exc)})
-            messages.error(request, str(exc))
-            return render(request, "compliance/connection_logs.html", {"form": form})
-        audit(request, "compliance.annex_a_export" if fmt else "compliance.annex_a_search",
-              after={**inputs, "rows": len(rows), "truncated": truncated})
-        if fmt:
-            return response
-    return render(request, "compliance/connection_logs.html", {
-        "form": form, "columns": ANNEX_A_COLUMNS, "rows": rows, "truncated": truncated,
-        "limit": ROW_LIMITS[None], "limits": ROW_LIMITS,
-    })
+        action = "compliance.annex_a_export" if fmt else "compliance.annex_a_search"
+        inputs = {**form.inputs(), "format": fmt or "screen"}
+    inputs.update(start=start.isoformat(), end=end.isoformat())
+    context = {"form": form, "limits": ROW_LIMITS, "limit": limit, "start": start, "end": end,
+               "latest": request.method == "GET", "columns": ANNEX_A_COLUMNS}
+    try:
+        rows, truncated = annexa.search(filters, start, end, router=router, identity=identity, limit=limit,
+                                        newest_first=sort != "asc")
+        response = table_response(fmt, "annex-a", "Annex-A", ANNEX_A_COLUMNS, rows) if fmt else None
+    except ComplianceError as exc:
+        audit(request, "compliance.annex_a_error", after={**inputs, "error": str(exc)})
+        messages.error(request, str(exc))
+        return render(request, TEMPLATE, context)
+    audit(request, action, after={**inputs, "rows": len(rows), "truncated": truncated})
+    if response:
+        return response
+    context.update(truncated=truncated, count=len(rows), rows=[
+        (list(zip(ANNEX_A_COLUMNS, row, strict=True)), row.customer_pk, row[9] == NOT_FOUND) for row in rows])
+    return render(request, TEMPLATE, context)
 
 
 @role_required(COMPLIANCE)

@@ -14,4 +14,5 @@ urlpatterns = [
 if settings.DEBUG:
     from django.conf.urls.static import static
 
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    # Development only, and like nginx only the branding folder: CNIC pictures (media/kyc/) stay private.
+    urlpatterns += static(settings.MEDIA_URL + "branding/", document_root=f"{settings.MEDIA_ROOT}/branding")

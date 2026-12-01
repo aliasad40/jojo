@@ -1,0 +1,9 @@
+<div class="{{ col }}">
+  {% if field.widget_type == "checkbox" %}
+  <div class="form-check mt-md-4 pt-md-1">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+  {% else %}
+  <label class="form-label small mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {{ field }}
+  {% endif %}
+  {% for e in field.errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
+</div>

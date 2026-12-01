@@ -1,31 +1,42 @@
 {% extends "base.html" %}
 {% block title %}Payments{% endblock %}
 {% block content %}
-<h1 class="h4">Billing</h1>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-cash-coin"></i> Payments</h1>
+    <p class="page-sub">Payments received against invoices</p>
+  </div>
+</div>
 {% include "billing/_nav.html" %}
-<form method="get" class="row g-2 mb-3">
-  <div class="col-12 col-md-3"><select name="method" class="form-select" aria-label="Method">{% for value, label in form.fields.method.choices %}<option value="{{ value }}" {% if form.method.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-  <div class="col-6 col-md-3"><input type="date" name="date_from" value="{{ form.date_from.value|default:'' }}" class="form-control" aria-label="Received from"></div>
-  <div class="col-6 col-md-3"><input type="date" name="date_to" value="{{ form.date_to.value|default:'' }}" class="form-control" aria-label="Received to"></div>
-  <div class="col-12 col-md-1"><button class="btn btn-primary w-100">Filter</button></div>
+
+<form method="get" class="filter-bar">
+  <select name="method" class="form-select" aria-label="Method">{% for value, label in form.fields.method.choices %}<option value="{{ value }}" {% if form.method.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <input type="date" name="date_from" value="{{ form.date_from.value|default:'' }}" class="form-control" aria-label="Received from" title="Received from">
+  <input type="date" name="date_to" value="{{ form.date_to.value|default:'' }}" class="form-control" aria-label="Received to" title="Received to">
+  <button class="btn btn-primary"><i class="bi bi-funnel"></i> Filter</button>
 </form>
-<div class="table-responsive">
-<table class="table table-sm table-hover">
-  <thead><tr><th>Received</th><th>Invoice</th><th>Customer</th><th>Method</th><th>Reference</th><th>By</th><th class="text-end">Amount</th></tr></thead>
-  <tbody>
-  {% for p in page %}
-  <tr>
-    <td>{{ p.received_on|date:"d M Y H:i" }}</td>
-    <td><a href="{% url 'billing:invoice_detail' p.invoice_id %}">{{ p.invoice.number }}</a></td>
-    <td>{{ p.invoice.customer.customer_id }} {{ p.invoice.customer.name }}</td>
-    <td>{{ p.get_method_display }}</td><td>{{ p.reference }}</td><td>{{ p.received_by.username|default:"-" }}</td>
-    <td class="text-end">{{ p.amount }}</td>
-  </tr>
-  {% empty %}
-  <tr><td colspan="7" class="text-muted">No payments.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+
+{% if page.object_list %}
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Received</th><th>Invoice</th><th>Customer</th><th>Method</th><th>Reference</th><th>By</th><th class="text-end">Amount</th></tr></thead>
+    <tbody>
+    {% for p in page %}
+    <tr>
+      <td data-label="Received">{{ p.received_on|date:"d-m-Y H:i" }}</td>
+      <td data-label="Invoice"><a href="{% url 'billing:invoice_detail' p.invoice_id %}">{{ p.invoice.number }}</a></td>
+      <td data-label="Customer">{{ p.invoice.customer.customer_id }} {{ p.invoice.customer.name }}</td>
+      <td data-label="Method">{{ p.get_method_display }}</td>
+      <td data-label="Reference">{{ p.reference|default:"-" }}</td>
+      <td data-label="By">{{ p.received_by.username|default:"-" }}</td>
+      <td data-label="Amount" class="text-end">Rs {{ p.amount|floatformat:"2g" }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
 </div>
 {% include "billing/_pager.html" %}
+{% else %}
+<div class="empty-state"><i class="bi bi-inbox"></i><p>No payments found.</p></div>
+{% endif %}
 {% endblock %}

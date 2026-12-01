@@ -1,10 +1,17 @@
 {% extends "base.html" %}
 {% block title %}{{ customer.customer_id }}{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-  <h1 class="h4 mb-0 me-auto">{{ customer.customer_id }} · {{ customer.name }}
-    {% if customer.status == 'closed' %}<span class="badge text-bg-dark">Closed</span>{% else %}{% include "customers/_status.html" with status=service.status %}{% endif %}</h1>
-  {% if can_edit %}<a class="btn btn-outline-primary btn-sm" href="{% url 'customers:edit' customer.pk %}">Edit</a>{% endif %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-person" aria-hidden="true"></i> {{ customer.customer_id }} · {{ customer.name }}
+      {% if customer.status == 'closed' %}{% include "customers/_status.html" with status="closed" %}{% else %}{% include "customers/_status.html" with status=service.status %}{% endif %}</h1>
+    <p class="page-sub"><code>{{ service.pppoe_username }}</code> · {{ service.package.name }} · {{ customer.area }}, {{ customer.city.name }}</p>
+  </div>
+  {% if can_edit %}
+  <div class="page-actions">
+    <a class="btn btn-outline-primary" href="{% url 'customers:edit' customer.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+  </div>
+  {% endif %}
 </div>
 
 <ul class="nav nav-tabs mb-3" role="tablist">
@@ -19,39 +26,44 @@
 
 <div class="tab-content">
 <div class="tab-pane fade show active" id="t-details" role="tabpanel">
-  <dl class="row">
-    <dt class="col-sm-3">Mobile</dt><dd class="col-sm-9">{{ customer.mobile }}</dd>
-    <dt class="col-sm-3">Alternate contact</dt><dd class="col-sm-9">{{ customer.alt_contact|default:"-" }}</dd>
-    <dt class="col-sm-3">Email</dt><dd class="col-sm-9">{{ customer.email|default:"-" }}</dd>
-    <dt class="col-sm-3">CNIC</dt><dd class="col-sm-9">{{ customer.cnic }}</dd>
-    <dt class="col-sm-3">NTN</dt><dd class="col-sm-9">{{ customer.ntn }}</dd>
-    <dt class="col-sm-3">Type</dt><dd class="col-sm-9">{{ customer.type }}</dd>
-    <dt class="col-sm-3">Address</dt><dd class="col-sm-9">{{ customer.address|linebreaksbr }}</dd>
-    <dt class="col-sm-3">Area / City</dt><dd class="col-sm-9">{{ customer.area }}, {{ customer.city.name }}</dd>
-    <dt class="col-sm-3">Location</dt><dd class="col-sm-9">{{ customer.latitude }}, {{ customer.longitude }}</dd>
-    <dt class="col-sm-3">Created</dt><dd class="col-sm-9">{{ customer.created_at }}</dd>
-  </dl>
+  <div class="panel-card"><div class="panel-card-body">
+    <dl class="kv">
+      <dt>Mobile</dt><dd>{{ customer.mobile }}</dd>
+      <dt>Alternate contact</dt><dd>{{ customer.alt_contact|default:"-" }}</dd>
+      <dt>Email</dt><dd>{{ customer.email|default:"-" }}</dd>
+      <dt>CNIC</dt><dd>{{ customer.cnic }}</dd>
+      <dt>CNIC pictures</dt><dd>{% include "customers/_kyc_links.html" %}</dd>
+      <dt>NTN</dt><dd>{{ customer.ntn }}</dd>
+      <dt>Type</dt><dd>{{ customer.type }}</dd>
+      <dt>Address</dt><dd>{{ customer.address|linebreaksbr }}</dd>
+      <dt>Area / City</dt><dd>{{ customer.area }}, {{ customer.city.name }}</dd>
+      <dt>Location</dt><dd>{{ customer.latitude }}, {{ customer.longitude }}{% if customer.maps_url %} · <a href="{{ customer.maps_url }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-geo-alt" aria-hidden="true"></i> Open in Google Maps</a>{% endif %}</dd>
+      <dt>Created</dt><dd>{{ customer.created_at|date:"d-m-Y H:i" }}{% if customer.created_by %} by {{ customer.created_by }}{% endif %}</dd>
+    </dl>
+  </div></div>
 </div>
 
 <div class="tab-pane fade" id="t-service" role="tabpanel">
-  <dl class="row">
-    <dt class="col-sm-3">PPPoE username</dt><dd class="col-sm-9"><code>{{ service.pppoe_username }}</code></dd>
-    {% if is_admin %}<dt class="col-sm-3">PPPoE password</dt><dd class="col-sm-9"><code>{{ service.pppoe_password }}</code></dd>{% endif %}
-    <dt class="col-sm-3">Package</dt><dd class="col-sm-9">{{ service.package }} <code>{{ service.package.rate_limit }}</code></dd>
-    <dt class="col-sm-3">MAC binding</dt><dd class="col-sm-9">{{ service.mac_binding|default:"-" }}</dd>
-    <dt class="col-sm-3">Static IP</dt><dd class="col-sm-9">{{ service.static_ip|default:"-" }}</dd>
-    <dt class="col-sm-3">Router</dt><dd class="col-sm-9">{{ service.nas }}</dd>
-    <dt class="col-sm-3">Activated</dt><dd class="col-sm-9">{{ service.activated_at|default:"-" }}</dd>
-    <dt class="col-sm-3">Expires</dt><dd class="col-sm-9">{{ service.expires_at|default:"-" }}</dd>
-  </dl>
+  <div class="panel-card"><div class="panel-card-body">
+    <dl class="kv">
+      <dt>PPPoE username</dt><dd><code>{{ service.pppoe_username }}</code></dd>
+      {% if is_admin %}<dt>PPPoE password</dt><dd><code>{{ service.pppoe_password }}</code></dd>{% endif %}
+      <dt>Package</dt><dd>{{ service.package }} <code>{{ service.package.rate_limit }}</code></dd>
+      <dt>MAC binding</dt><dd>{{ service.mac_binding|default:"-" }}</dd>
+      <dt>Static IP</dt><dd>{{ service.static_ip|default:"-" }}</dd>
+      <dt>Router</dt><dd>{{ service.nas }}</dd>
+      <dt>Activated</dt><dd>{{ service.activated_at|date:"d-m-Y H:i"|default:"-" }}</dd>
+      <dt>Expires</dt><dd>{{ service.expires_at|date:"d-m-Y H:i"|default:"-" }}</dd>
+    </dl>
+  </div></div>
   {% if can_edit and customer.status != 'closed' %}
   <div class="d-flex flex-wrap gap-2 align-items-start">
     {% if not service.activated_at %}
-    <form method="post" action="{% url 'customers:action' customer.pk 'activate' %}" class="card card-body p-2">{% csrf_token %}
+    <form method="post" action="{% url 'customers:action' customer.pk 'activate' %}" class="panel-card p-2 mb-0">{% csrf_token %}
       <div class="row g-2 align-items-end">
-        <div class="col-6"><label class="form-label small" for="inst">Installation fee</label><input class="form-control form-control-sm" id="inst" name="installation_fee" type="number" min="0" step="0.01"></div>
-        <div class="col-6"><label class="form-label small" for="dep">Security deposit</label><input class="form-control form-control-sm" id="dep" name="security_deposit" type="number" min="0" step="0.01"></div>
-        <div class="col-12"><button class="btn btn-success btn-sm">Activate</button></div>
+        <div class="col-6"><label class="form-label small" for="inst">Installation fee (Rs)</label><input class="form-control form-control-sm" id="inst" name="installation_fee" type="number" min="0" step="0.01"></div>
+        <div class="col-6"><label class="form-label small" for="dep">Security deposit (Rs)</label><input class="form-control form-control-sm" id="dep" name="security_deposit" type="number" min="0" step="0.01"></div>
+        <div class="col-12"><button class="btn btn-success btn-sm"><i class="bi bi-lightning-charge" aria-hidden="true"></i> Activate</button></div>
       </div>
     </form>
     {% endif %}
@@ -72,44 +84,75 @@
 </div>
 
 <div class="tab-pane fade" id="t-invoices" role="tabpanel">
-  <div class="table-responsive"><table class="table table-sm">
+  {% if invoices %}
+  <div class="table-card"><table class="table table-hover align-middle mb-0 table-mobile">
     <thead><tr><th>Number</th><th>Issued</th><th>Due</th><th>Period</th><th class="text-end">Total</th><th>Status</th></tr></thead>
-    <tbody>{% for i in invoices %}<tr><td>{{ i.number }}</td><td>{{ i.issue_date }}</td><td>{{ i.due_date }}</td><td>{{ i.period_from|date:"Y-m-d"|default:"-" }} – {{ i.period_to|date:"Y-m-d"|default:"-" }}</td><td class="text-end">{{ i.total }}</td><td>{{ i.get_status_display }}</td></tr>
-    {% empty %}<tr><td colspan="6" class="text-muted">No invoices.</td></tr>{% endfor %}</tbody>
+    <tbody>{% for i in invoices %}<tr>
+      <td data-label="Number">{{ i.number }}</td>
+      <td data-label="Issued">{{ i.issue_date|date:"d-m-Y" }}</td>
+      <td data-label="Due">{{ i.due_date|date:"d-m-Y" }}</td>
+      <td data-label="Period">{{ i.period_from|date:"d-m-Y"|default:"-" }} – {{ i.period_to|date:"d-m-Y"|default:"-" }}</td>
+      <td data-label="Total" class="text-end">Rs {{ i.total|floatformat:"2g" }}</td>
+      <td data-label="Status"><span class="badge-status status-{{ i.status }}">{{ i.get_status_display }}</span></td>
+    </tr>{% endfor %}</tbody>
   </table></div>
+  {% else %}<div class="empty-state"><i class="bi bi-receipt" aria-hidden="true"></i><p>No invoices.</p></div>{% endif %}
 </div>
 
 <div class="tab-pane fade" id="t-payments" role="tabpanel">
-  <div class="table-responsive"><table class="table table-sm">
+  {% if payments %}
+  <div class="table-card"><table class="table table-hover align-middle mb-0 table-mobile">
     <thead><tr><th>Received</th><th>Invoice</th><th>Method</th><th>Reference</th><th class="text-end">Amount</th></tr></thead>
-    <tbody>{% for p in payments %}<tr><td>{{ p.received_on }}</td><td>{{ p.invoice.number }}</td><td>{{ p.get_method_display }}</td><td>{{ p.reference }}</td><td class="text-end">{{ p.amount }}</td></tr>
-    {% empty %}<tr><td colspan="5" class="text-muted">No payments.</td></tr>{% endfor %}</tbody>
+    <tbody>{% for p in payments %}<tr>
+      <td data-label="Received">{{ p.received_on|date:"d-m-Y" }}</td>
+      <td data-label="Invoice">{{ p.invoice.number }}</td>
+      <td data-label="Method">{{ p.get_method_display }}</td>
+      <td data-label="Reference">{{ p.reference|default:"-" }}</td>
+      <td data-label="Amount" class="text-end">Rs {{ p.amount|floatformat:"2g" }}</td>
+    </tr>{% endfor %}</tbody>
   </table></div>
+  {% else %}<div class="empty-state"><i class="bi bi-cash-coin" aria-hidden="true"></i><p>No payments.</p></div>{% endif %}
 </div>
 
 <div class="tab-pane fade" id="t-sessions" role="tabpanel">
-  <div class="table-responsive"><table class="table table-sm">
+  {% if sessions %}
+  <div class="table-card"><table class="table table-hover align-middle mb-0 table-mobile">
     <thead><tr><th>Start</th><th>Stop</th><th>IP</th><th>MAC</th><th>Router IP</th><th>Cause</th><th class="text-end">Down / Up</th></tr></thead>
-    <tbody>{% for s in sessions %}<tr><td>{{ s.acctstarttime }}</td><td>{{ s.acctstoptime|default:"online" }}</td><td>{{ s.framedipaddress|default:"-" }}</td><td>{{ s.callingstationid }}</td><td>{{ s.nasipaddress }}</td><td>{{ s.acctterminatecause }}</td><td class="text-end">{{ s.acctoutputoctets|default:0|filesizeformat }} / {{ s.acctinputoctets|default:0|filesizeformat }}</td></tr>
-    {% empty %}<tr><td colspan="7" class="text-muted">No sessions.</td></tr>{% endfor %}</tbody>
+    <tbody>{% for s in sessions %}<tr>
+      <td data-label="Start">{{ s.acctstarttime|date:"d-m-Y H:i" }}</td>
+      <td data-label="Stop">{% if s.acctstoptime %}{{ s.acctstoptime|date:"d-m-Y H:i" }}{% else %}<span class="badge-status status-active">Online</span>{% endif %}</td>
+      <td data-label="IP">{{ s.framedipaddress|default:"-" }}</td>
+      <td data-label="MAC">{{ s.callingstationid|default:"-" }}</td>
+      <td data-label="Router IP">{{ s.nasipaddress }}</td>
+      <td data-label="Cause">{{ s.acctterminatecause|default:"-" }}</td>
+      <td data-label="Down / Up" class="text-end">{{ s.acctoutputoctets|default:0|filesizeformat }} / {{ s.acctinputoctets|default:0|filesizeformat }}</td>
+    </tr>{% endfor %}</tbody>
   </table></div>
+  {% else %}<div class="empty-state"><i class="bi bi-wifi-off" aria-hidden="true"></i><p>No sessions.</p></div>{% endif %}
 </div>
 
 <div class="tab-pane fade" id="t-tickets" role="tabpanel">
-  <div class="table-responsive"><table class="table table-sm">
+  {% if tickets %}
+  <div class="table-card"><table class="table table-hover align-middle mb-0 table-mobile">
     <thead><tr><th>Number</th><th>Subject</th><th>Category</th><th>Status</th><th>Created</th></tr></thead>
-    <tbody>{% for t in tickets %}<tr><td>{{ t.number }}</td><td>{{ t.subject }}</td><td>{{ t.get_category_display }}</td><td>{{ t.get_status_display }}</td><td>{{ t.created_at }}</td></tr>
-    {% empty %}<tr><td colspan="5" class="text-muted">No tickets.</td></tr>{% endfor %}</tbody>
+    <tbody>{% for t in tickets %}<tr>
+      <td data-label="Number">{{ t.number }}</td>
+      <td data-label="Subject">{{ t.subject }}</td>
+      <td data-label="Category">{{ t.get_category_display }}</td>
+      <td data-label="Status"><span class="badge-status status-{{ t.status }}">{{ t.get_status_display }}</span></td>
+      <td data-label="Created">{{ t.created_at|date:"d-m-Y H:i" }}</td>
+    </tr>{% endfor %}</tbody>
   </table></div>
+  {% else %}<div class="empty-state"><i class="bi bi-headset" aria-hidden="true"></i><p>No tickets.</p></div>{% endif %}
 </div>
 
 <div class="tab-pane fade" id="t-history" role="tabpanel">
   {% for v in versions %}
-  <div class="card mb-2"><div class="card-body p-2 small">
-    <div class="fw-semibold">{{ v.valid_from }} – {{ v.valid_to|default:"current" }} · {{ v.changed_by|default:"system" }}</div>
-    <div>{% for key, value in v.snapshot.items %}<span class="me-3"><span class="text-muted">{{ key }}:</span> {{ value }}</span>{% endfor %}</div>
-  </div></div>
-  {% empty %}<p class="text-muted">No history.</p>{% endfor %}
+  <div class="panel-card">
+    <div class="panel-card-head">{{ v.valid_from|date:"d-m-Y H:i" }} – {% if v.valid_to %}{{ v.valid_to|date:"d-m-Y H:i" }}{% else %}current{% endif %} <span>{{ v.changed_by|default:"system" }}</span></div>
+    <div class="panel-card-body small">{% for key, value in v.snapshot.items %}<span class="me-3"><span class="text-muted">{{ key }}:</span> {{ value }}</span>{% endfor %}</div>
+  </div>
+  {% empty %}<div class="empty-state"><i class="bi bi-clock-history" aria-hidden="true"></i><p>No history.</p></div>{% endfor %}
 </div>
 </div>
 {% endblock %}

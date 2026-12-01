@@ -1,23 +1,81 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Dashboard</h1>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-speedometer2"></i> Dashboard</h1>
+    <p class="page-sub">{% now "l, d-m-Y H:i" %} · updates every minute</p>
+  </div>
+  {% if is_operator %}
+  <div class="page-actions">
+    {% url 'customers:create' as new_customer_url %}
+    {% if new_customer_url %}<a class="btn btn-primary" href="{{ new_customer_url }}"><i class="bi bi-person-plus"></i> New customer</a>{% endif %}
+    {% url 'helpdesk:ticket_new' as new_ticket_url %}
+    {% if new_ticket_url %}<a class="btn btn-outline-primary" href="{{ new_ticket_url }}"><i class="bi bi-plus-lg"></i> New ticket</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+
 <div id="dash" hx-get="{{ request.path }}" hx-trigger="every 60s" hx-select="#dash" hx-swap="outerHTML"
      hx-headers='{"X-Icpanel-Poll": "1"}'>
-  {% if not site.offsite_target %}
-  <div class="alert alert-warning py-2">Off-site sync is not configured. Backups exist only on this server.</div>
+  {% if site.backup_alerts and not site.offsite_target %}
+  <div class="alert alert-warning py-2"><i class="bi bi-exclamation-triangle"></i>
+    Off-site sync is not configured. Backups exist only on this server.</div>
   {% endif %}
+
   <div class="row g-3 mb-4">
-    {% for label, value in tiles %}
-    <div class="col-6 col-md-4 col-xl-2">
-      <div class="card h-100"><div class="card-body">
-        <div class="text-body-secondary small">{{ label }}</div>
-        <div class="fs-4 fw-semibold">{{ value }}</div>
-      </div></div>
+    {% for label, value, icon, colour, url_name in tiles %}
+    <div class="col-6 col-md-4 col-xl-3">
+      {% if is_operator and url_name %}{% url url_name as tile_url %}{% else %}{% firstof "" as tile_url %}{% endif %}
+      {% if tile_url %}<a class="text-reset text-decoration-none" href="{{ tile_url }}">{% endif %}
+      <div class="kpi h-100">
+        <div class="kpi-icon bg-{{ colour }}-subtle text-{{ colour }}"><i class="bi bi-{{ icon }}" aria-hidden="true"></i></div>
+        <div><div class="kpi-label">{{ label }}</div><div class="kpi-value">{{ value }}</div></div>
+      </div>
+      {% if tile_url %}</a>{% endif %}
     </div>
     {% endfor %}
   </div>
-  <h2 class="h6">Recent alerts</h2>
-  {% include "nms/_alert_table.html" with alerts=alerts %}
+
+  <div class="row g-3">
+    <div class="col-12 col-xxl-8">
+      <div class="panel-card h-100">
+        <div class="panel-card-head">
+          <span><i class="bi bi-headset"></i> Customer tickets</span>
+          <span class="small text-body-secondary">
+            Open {{ ticket_counts.open }} · In progress {{ ticket_counts.in_progress }} · Resolved today {{ ticket_counts.resolved_today }}
+          </span>
+        </div>
+        {% if tickets %}
+        <div class="table-card border-0">
+          <table class="table table-hover align-middle mb-0 table-mobile">
+            <thead><tr><th>Ticket</th><th>Customer</th><th>Subject</th><th>Priority</th><th>Status</th><th>Open for</th></tr></thead>
+            <tbody>
+            {% for t in tickets %}
+              <tr>
+                <td data-label="Ticket" class="text-nowrap">{% if is_operator %}<a href="{% url 'helpdesk:ticket' t.pk %}">{{ t.number }}</a>{% else %}{{ t.number }}{% endif %}</td>
+                <td data-label="Customer">{% if t.customer %}{% if is_operator or is_compliance %}<a href="{% url 'customers:profile' t.customer.pk %}">{{ t.customer.name }}</a>{% else %}{{ t.customer.name }}{% endif %}<div class="small text-body-secondary">{{ t.customer.customer_id }}</div>{% else %}<span class="text-body-secondary">-</span>{% endif %}</td>
+                <td data-label="Subject" class="w-50">{{ t.subject }}<div class="small text-body-secondary">{{ t.get_category_display }}</div></td>
+                <td data-label="Priority" class="text-nowrap"><span class="badge-status status-{{ t.priority }}">{{ t.get_priority_display }}</span></td>
+                <td data-label="Status" class="text-nowrap"><span class="badge-status status-{{ t.status }}">{{ t.get_status_display }}</span></td>
+                <td data-label="Open for" class="text-nowrap">{{ t.created_at|timesince }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><i class="bi bi-emoji-smile" aria-hidden="true"></i><p>No open tickets.</p></div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="col-12 col-xxl-4">
+      <div class="panel-card h-100">
+        <div class="panel-card-head"><span><i class="bi bi-bell"></i> Recent alerts</span>
+          {% if is_operator %}<a class="small" href="{% url 'nms:status' %}">NMS</a>{% endif %}</div>
+        <div class="panel-card-body">{% include "nms/_alert_table.html" with alerts=alerts %}</div>
+      </div>
+    </div>
+  </div>
 </div>
 {% endblock %}

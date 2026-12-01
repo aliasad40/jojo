@@ -196,12 +196,18 @@ def check_server_clock():
 
 
 def check_backup(site):
+    if not site.backup_alerts:  # switched off in Settings: backups still run, no alarm
+        resolve_alert("backup_stale")
+        return
     hours = site.rule("backup_stale_hours")
     age = _newest_age(Path(settings.ICPANEL_BACKUP_DIR).glob("*"))
     toggle("backup_stale", age is None or age > hours * 3600, WARNING, f"No successful backup in {hours} hours")
 
 
 def check_offsite(site):
+    if not site.backup_alerts:
+        resolve_alert("offsite_stale")
+        return
     hours = site.rule("offsite_stale_hours")
     age = _age(OFFSITE_STAMP)
     bad = bool(site.offsite_target) and (age is None or age > hours * 3600)

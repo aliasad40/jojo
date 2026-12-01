@@ -23,9 +23,10 @@ class InvoiceItemType(models.Model):
     adv_tax_rate = rate()
     adv_tax_on_prov = models.BooleanField(default=False)
     recurring = models.BooleanField(default=False)
+    sort_order = models.PositiveSmallIntegerField(default=0, help_text="Line order on invoices (lowest first)")
 
     class Meta:
-        ordering = ["code"]
+        ordering = ["sort_order", "code"]
 
     def __str__(self):
         return f"{self.code} {self.name}"
@@ -103,7 +104,8 @@ class InvoiceLine(models.Model):
     line_total = money()
 
     class Meta:
-        ordering = ["id"]
+        # One-time charges first, then monthly, then fine (InvoiceItemType.sort_order).
+        ordering = ["item_type__sort_order", "id"]
 
 
 class Payment(models.Model):

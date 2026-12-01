@@ -46,6 +46,16 @@ TABS = [
     ("offsite", "Off-site & allow-list"),
     ("backup", "Backup status"),
 ]
+TAB_ICONS = {
+    "company": "bi-building",
+    "tax": "bi-percent",
+    "cities": "bi-geo-alt",
+    "routers": "bi-router",
+    "notifications": "bi-bell",
+    "portmap": "bi-diagram-3",
+    "offsite": "bi-cloud-arrow-up",
+    "backup": "bi-database-check",
+}
 SETTINGS_FORMS = {
     "company": CompanyForm,
     "tax": TaxBillingForm,
@@ -99,7 +109,8 @@ def settings_view(request):
     if tab not in dict(TABS):
         tab = "company"
     site = SiteSettings.load()
-    ctx = {"tabs": TABS, "tab": tab, "site_obj": site}
+    tabs = [(key, label, TAB_ICONS[key]) for key, label in TABS]
+    ctx = {"tabs": tabs, "tab": tab, "tab_label": dict(TABS)[tab], "site_obj": site}
     form_class = SETTINGS_FORMS.get(tab)
     if form_class:
         kwargs = {"client_ip": client_ip(request)} if tab == "offsite" else {}
@@ -159,7 +170,8 @@ def crud_edit(request, kind, pk=None):
         messages.success(request, f"Saved {obj}.")
         return redirect(back)
     title = f"{'Edit' if obj else 'Add'} {model._meta.verbose_name}"
-    return render(request, "core/form.html", {"form": form, "title": title, "back": back})
+    ctx = {"form": form, "title": title, "back": back, "icon": TAB_ICONS[tab]}
+    return render(request, "core/form.html", ctx)
 
 
 @role_required(ADMIN)
@@ -206,6 +218,11 @@ def set_role(user, role):
         user.save(update_fields=["is_superuser"])
 
 
+def _user_form(request, form, title):
+    ctx = {"form": form, "title": title, "back": reverse("core:users"), "icon": "bi-person-badge"}
+    return render(request, "core/form.html", ctx)
+
+
 def _user_snapshot(user):
     return snapshot(user, USER_FIELDS)
 
@@ -226,7 +243,7 @@ def user_new(request):
             audit(request, "user.create", user, after=_user_snapshot(user))
         messages.success(request, f"User {user.username} created.")
         return redirect("core:users")
-    return render(request, "core/form.html", {"form": form, "title": "Add user", "back": reverse("core:users")})
+    return _user_form(request, form, "Add user")
 
 
 @role_required(ADMIN)
@@ -248,7 +265,7 @@ def user_edit(request, pk):
             messages.success(request, f"User {user.username} saved.")
             return redirect("core:users")
     title = f"Edit user {user.username}"
-    return render(request, "core/form.html", {"form": form, "title": title, "back": reverse("core:users")})
+    return _user_form(request, form, title)
 
 
 @role_required(ADMIN)
@@ -280,7 +297,7 @@ def user_password(request, pk):
         messages.success(request, f"Password for {user.username} changed.")
         return redirect("core:users")
     title = f"Reset password for {user.username}"
-    return render(request, "core/form.html", {"form": form, "title": title, "back": reverse("core:users")})
+    return _user_form(request, form, title)
 
 
 # ---- Audit log ---------------------------------------------------------------------------------------------------

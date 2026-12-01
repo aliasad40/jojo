@@ -1,38 +1,94 @@
 {% extends "base.html" %}
 {% block title %}Customers{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-  <h1 class="h4 mb-0 me-auto">Customers</h1>
-  {% if can_edit %}<a class="btn btn-primary btn-sm" href="{% url 'customers:create' %}">Add customer</a>{% endif %}
-</div>
-<form method="get" class="mb-3" role="search">
-  <div class="input-group">
-    <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Customer ID, name, CNIC, mobile or username" aria-label="Search customers">
-    <button class="btn btn-outline-secondary">Search</button>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-people" aria-hidden="true"></i> Customers</h1>
+    <p class="page-sub">{{ total }} customer{{ total|pluralize }} · search by Customer ID, name, CNIC, mobile or username</p>
   </div>
+  {% if can_edit %}
+  <div class="page-actions">
+    <a class="btn btn-primary" href="{% url 'customers:create' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New customer</a>
+  </div>
+  {% endif %}
+</div>
+
+<ul class="nav nav-tabs mb-3">
+  <li class="nav-item"><a class="nav-link {% if not drafts %}active{% endif %}" href="{% url 'customers:list' %}"{% if not drafts %} aria-current="page"{% endif %}>All customers</a></li>
+  <li class="nav-item"><a class="nav-link {% if drafts %}active{% endif %}" href="{% url 'customers:list' %}?status=draft"{% if drafts %} aria-current="page"{% endif %}>Incomplete <span class="badge text-bg-secondary">{{ draft_count }}</span></a></li>
+</ul>
+
+<form method="get" class="filter-bar" role="search">
+  {% if drafts %}<input type="hidden" name="status" value="draft">{% endif %}
+  <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Customer ID, name, CNIC, mobile or username" aria-label="Search customers">
+  <select class="form-select" name="city" aria-label="City">
+    <option value="">All cities</option>
+    {% for c in cities %}<option value="{{ c.pk }}"{% if city == c.pk|stringformat:"d" %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </select>
+  {% if not drafts %}
+  <select class="form-select" name="status" aria-label="Status">
+    <option value="">Any status</option>
+    {% for value, label in statuses.items %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <button class="btn btn-outline-secondary"><i class="bi bi-search" aria-hidden="true"></i> Search</button>
 </form>
-<div class="table-responsive">
-<table class="table table-sm table-hover align-middle">
-  <thead><tr><th>Customer ID</th><th>Name</th><th>Mobile</th><th>CNIC</th><th>Username</th><th>Package</th><th>Area</th><th>Status</th></tr></thead>
-  <tbody>
-  {% for c in page %}
-    <tr>
-      <td><a href="{% url 'customers:profile' c.pk %}">{{ c.customer_id }}</a></td>
-      <td>{{ c.name }}</td><td>{{ c.mobile }}</td><td>{{ c.cnic }}</td>
-      <td>{{ c.service.pppoe_username }}</td><td>{{ c.service.package.name }}</td><td>{{ c.area }}</td>
-      <td>{% if c.status == 'closed' %}<span class="badge text-bg-dark">Closed</span>{% else %}{% include "customers/_status.html" with status=c.service.status %}{% endif %}</td>
-    </tr>
-  {% empty %}
-    <tr><td colspan="8" class="text-muted">No customers found.</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+
+{% if page.object_list %}
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    {% if drafts %}
+    <thead><tr><th>Draft</th><th>Name</th><th>Mobile</th><th>CNIC</th><th>City</th><th>Started</th><th>By</th><th></th></tr></thead>
+    <tbody>
+    {% for c in page %}
+      <tr>
+        <td data-label="Draft">{{ c.reference }}</td>
+        <td data-label="Name">{{ c.name }}</td>
+        <td data-label="Mobile">{{ c.mobile }}</td>
+        <td data-label="CNIC">{{ c.cnic }}</td>
+        <td data-label="City">{{ c.city.name|default:"-" }}</td>
+        <td data-label="Started">{{ c.created_at|date:"d-m-Y H:i" }}</td>
+        <td data-label="By">{{ c.created_by|default:"-" }}</td>
+        <td class="table-actions">{% if can_edit %}<div class="d-flex gap-2 justify-content-end">
+          <a class="btn btn-outline-primary btn-sm" href="{% url 'customers:draft_resume' c.pk %}"><i class="bi bi-play"></i> Resume</a>
+          <form method="post" action="{% url 'customers:draft_discard' c.pk %}" onsubmit="return confirm('Discard this draft and its CNIC pictures?')">{% csrf_token %}
+            <button class="btn btn-outline-danger btn-sm" aria-label="Discard draft {{ c.reference }}"><i class="bi bi-trash"></i> Discard</button>
+          </form></div>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+    {% else %}
+    <thead><tr><th>Customer ID</th><th>Name</th><th>Mobile</th><th>CNIC</th><th>Username</th><th>Package</th><th>Area</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for c in page %}
+      <tr>
+        <td data-label="Customer ID"><a href="{% url 'customers:profile' c.pk %}">{{ c.customer_id }}</a></td>
+        <td data-label="Name">{{ c.name }}</td>
+        <td data-label="Mobile">{{ c.mobile }}</td>
+        <td data-label="CNIC">{{ c.cnic }}</td>
+        <td data-label="Username">{{ c.service.pppoe_username }}</td>
+        <td data-label="Package">{{ c.service.package.name }}</td>
+        <td data-label="Area">{{ c.area }}</td>
+        <td data-label="Status">{% if c.status == 'closed' %}{% include "customers/_status.html" with status="closed" %}{% else %}{% include "customers/_status.html" with status=c.service.status %}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+    {% endif %}
+  </table>
 </div>
 {% if page.paginator.num_pages > 1 %}
-<nav aria-label="Pages"><ul class="pagination pagination-sm">
-  {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?q={{ q|urlencode }}&page={{ page.previous_page_number }}">Previous</a></li>{% endif %}
+<nav aria-label="Pages" class="mt-3"><ul class="pagination pagination-sm">
+  {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?{{ query }}&page={{ page.previous_page_number }}">Previous</a></li>{% endif %}
   <li class="page-item disabled"><span class="page-link">Page {{ page.number }} of {{ page.paginator.num_pages }}</span></li>
-  {% if page.has_next %}<li class="page-item"><a class="page-link" href="?q={{ q|urlencode }}&page={{ page.next_page_number }}">Next</a></li>{% endif %}
+  {% if page.has_next %}<li class="page-item"><a class="page-link" href="?{{ query }}&page={{ page.next_page_number }}">Next</a></li>{% endif %}
 </ul></nav>
+{% endif %}
+{% else %}
+<div class="empty-state">
+  <i class="bi bi-inbox" aria-hidden="true"></i>
+  {% if q or city or status and not drafts %}<p>No customers match this search.</p>
+  {% elif drafts %}<p>No incomplete customers.</p>
+  {% else %}<p>No customers yet.</p>{% if can_edit %}<a class="btn btn-primary" href="{% url 'customers:create' %}">Add the first one</a>{% endif %}{% endif %}
+</div>
 {% endif %}
 {% endblock %}

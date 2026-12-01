@@ -1,22 +1,35 @@
 {% extends "base.html" %}
 {% block title %}Packages{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center mb-3">
-  <h1 class="h4 mb-0 me-auto">Packages</h1>
-  <a class="btn btn-primary btn-sm" href="{% url 'customers:package_create' %}">Add package</a>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-box-seam" aria-hidden="true"></i> Packages</h1>
+    <p class="page-sub">Speeds and monthly prices offered to customers</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="{% url 'customers:package_create' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New package</a>
+  </div>
 </div>
-<div class="table-responsive">
-<table class="table table-sm align-middle">
-  <thead><tr><th>Name</th><th>Download</th><th>Upload</th><th>Rate limit</th><th class="text-end">Price</th><th>Active</th><th></th></tr></thead>
-  <tbody>
-  {% for p in packages %}
-    <tr>
-      <td>{{ p.name }}</td><td>{{ p.download_mbps }} Mbps</td><td>{{ p.upload_mbps }} Mbps</td><td><code>{{ p.rate_limit }}</code></td>
-      <td class="text-end">{{ p.price }}</td><td>{{ p.is_active|yesno:"Yes,No" }}</td>
-      <td><a class="btn btn-outline-secondary btn-sm" href="{% url 'customers:package_edit' p.pk %}">Edit</a></td>
-    </tr>
-  {% empty %}<tr><td colspan="7" class="text-muted">No packages.</td></tr>{% endfor %}
-  </tbody>
-</table>
+{% if packages %}
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Name</th><th>Download</th><th>Upload</th><th>Rate limit</th><th class="text-end">Price</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for p in packages %}
+      <tr>
+        <td data-label="Name">{{ p.name }}</td>
+        <td data-label="Download">{{ p.download_mbps }} Mbps</td>
+        <td data-label="Upload">{{ p.upload_mbps }} Mbps</td>
+        <td data-label="Rate limit"><code>{{ p.rate_limit }}</code></td>
+        <td data-label="Price" class="text-end">Rs {{ p.price|floatformat:"2g" }}</td>
+        <td data-label="Status">{% if p.is_active %}<span class="badge-status status-active">Active</span>{% else %}<span class="badge-status status-disabled">Hidden</span>{% endif %}</td>
+        <td data-label=""><a class="btn btn-light btn-sm" href="{% url 'customers:package_edit' p.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
 </div>
+{% else %}
+<div class="empty-state"><i class="bi bi-inbox" aria-hidden="true"></i><p>No packages yet.</p><a class="btn btn-primary" href="{% url 'customers:package_create' %}">Add the first one</a></div>
+{% endif %}
 {% endblock %}

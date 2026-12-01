@@ -1,29 +1,47 @@
 {% extends "base.html" %}
 {% block title %}Helpdesk{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap align-items-center gap-2 mb-3"><h1 class="h4 mb-0 me-auto">Tickets</h1>
-  <a class="btn btn-outline-secondary btn-sm" href="{% url 'helpdesk:report' %}">Report</a>
-  <a class="btn btn-primary btn-sm" href="{% url 'helpdesk:ticket_new' %}">New ticket</a></div>
-<form method="get" class="row g-2 mb-3">
-  <div class="col-12 col-md-3"><input class="form-control form-control-sm" name="q" value="{{ f.q }}" placeholder="Number, subject, customer" aria-label="Search"></div>
-  <div class="col-6 col-md-2"><select class="form-select form-select-sm" name="status" aria-label="Status"><option value="">Any status</option>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-headset" aria-hidden="true"></i> Helpdesk</h1>
+    <p class="page-sub">Customer complaints and requests</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-light" href="{% url 'helpdesk:report' %}"><i class="bi bi-bar-chart" aria-hidden="true"></i> Report</a>
+    <a class="btn btn-primary" href="{% url 'helpdesk:ticket_new' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New ticket</a>
+  </div>
+</div>
+<form method="get" class="filter-bar" role="search" aria-label="Filter tickets">
+  <div><label class="form-label" for="f-q">Search</label><input class="form-control" id="f-q" name="q" value="{{ f.q }}" placeholder="Number, subject, customer"></div>
+  <div><label class="form-label" for="f-status">Status</label><select class="form-select" id="f-status" name="status"><option value="">Any status</option>
     {% for k, v in statuses %}<option value="{{ k }}" {% if f.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-  <div class="col-6 col-md-2"><select class="form-select form-select-sm" name="category" aria-label="Category"><option value="">Any category</option>
+  <div><label class="form-label" for="f-category">Category</label><select class="form-select" id="f-category" name="category"><option value="">Any category</option>
     {% for k, v in categories %}<option value="{{ k }}" {% if f.category == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-  <div class="col-6 col-md-3"><select class="form-select form-select-sm" name="assigned" aria-label="Assigned to"><option value="">Anyone</option>
+  <div><label class="form-label" for="f-assigned">Assigned to</label><select class="form-select" id="f-assigned" name="assigned"><option value="">Anyone</option>
     <option value="me" {% if f.assigned == "me" %}selected{% endif %}>Me</option>
     <option value="none" {% if f.assigned == "none" %}selected{% endif %}>Unassigned</option>
     {% for u in staff %}<option value="{{ u.pk }}" {% if f.assigned == u.pk|stringformat:"d" %}selected{% endif %}>{{ u.get_username }}</option>{% endfor %}</select></div>
-  <div class="col-6 col-md-2"><button class="btn btn-primary btn-sm w-100">Filter</button></div>
+  <div class="filter-actions">
+    <button class="btn btn-primary"><i class="bi bi-funnel" aria-hidden="true"></i> Filter</button>
+    <a class="btn btn-light" href="{% url 'helpdesk:tickets' %}">Reset</a>
+  </div>
 </form>
-<div class="table-responsive"><table class="table table-sm table-hover align-middle">
-  <thead><tr><th>Number</th><th>Subject</th><th>Customer</th><th>Category</th><th>Priority</th><th>Status</th><th>Assigned</th><th>Created</th></tr></thead>
-  <tbody>{% for t in page %}
-  <tr><td><a href="{% url 'helpdesk:ticket' t.pk %}">{{ t.number }}</a></td><td>{{ t.subject }}</td>
-    <td>{% if t.customer %}{{ t.customer.customer_id }} {{ t.customer.name }}{% else %}-{% endif %}</td>
-    <td>{{ t.get_category_display }}</td><td>{% if t.priority == "high" %}<span class="badge text-bg-danger">High</span>{% else %}Normal{% endif %}</td>
-    <td>{{ t.get_status_display }}</td><td>{{ t.assigned_to.get_username|default:"-" }}</td><td class="text-nowrap">{{ t.created_at|date:"Y-m-d H:i" }}</td></tr>
-  {% empty %}<tr><td colspan="8" class="text-body-secondary">No tickets.</td></tr>{% endfor %}</tbody>
-</table></div>
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Number</th><th>Subject</th><th>Customer</th><th>Category</th><th>Priority</th><th>Status</th><th>Assigned</th><th>Created</th></tr></thead>
+    <tbody>{% for t in page %}
+    <tr>
+      <td data-label="Number"><a class="fw-semibold mono" href="{% url 'helpdesk:ticket' t.pk %}">{{ t.number }}</a></td>
+      <td data-label="Subject">{{ t.subject }}</td>
+      <td data-label="Customer">{% if t.customer %}<span class="mono">{{ t.customer.customer_id }}</span> {{ t.customer.name }}{% else %}-{% endif %}</td>
+      <td data-label="Category">{{ t.get_category_display }}</td>
+      <td data-label="Priority"><span class="badge-status status-{{ t.priority }}">{{ t.get_priority_display }}</span></td>
+      <td data-label="Status"><span class="badge-status status-{{ t.status }}">{{ t.get_status_display }}</span></td>
+      <td data-label="Assigned">{{ t.assigned_to.get_username|default:"-" }}</td>
+      <td data-label="Created" class="text-nowrap">{{ t.created_at|date:"d-m-Y H:i" }}</td>
+    </tr>
+    {% empty %}<tr><td colspan="8"><div class="empty-state"><i class="bi bi-inbox" aria-hidden="true"></i><p>No tickets match these filters.</p><a class="btn btn-primary" href="{% url 'helpdesk:ticket_new' %}">Open a ticket</a></div></td></tr>{% endfor %}</tbody>
+  </table>
+</div>
 {% include "core/_pager.html" %}
 {% endblock %}

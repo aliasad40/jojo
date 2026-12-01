@@ -1,0 +1,14 @@
+<div class="panel-card">
+  <div class="panel-card-head">Address and location</div>
+  <div class="panel-card-body">
+    {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+    <div class="row g-3">
+      {% include "customers/_field.html" with field=form.city %}
+      {% include "customers/_field.html" with field=form.area %}
+      {% include "customers/_field.html" with field=form.address col="col-12" %}
+      {% include "customers/_field.html" with field=form.latitude %}
+      {% include "customers/_field.html" with field=form.longitude %}
+    </div>
+    <p class="form-text mb-0 mt-2">Take the coordinates from Google Maps (long-press the location) or a phone GPS app. Up to 8 decimals are kept.</p>
+  </div>
+</div>

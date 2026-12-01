@@ -1,8 +1,8 @@
 {% with url=request.resolver_match.url_name %}
-<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto">
-  <li class="nav-item"><a class="nav-link {% if url == 'invoices' or url == 'invoice_detail' %}active{% endif %}" href="{% url 'billing:invoices' %}">Invoices</a></li>
-  <li class="nav-item"><a class="nav-link {% if url == 'invoice_create' %}active{% endif %}" href="{% url 'billing:invoice_create' %}">New invoice</a></li>
-  <li class="nav-item"><a class="nav-link {% if url == 'payments' %}active{% endif %}" href="{% url 'billing:payments' %}">Payments</a></li>
-  <li class="nav-item"><a class="nav-link text-nowrap {% if url == 'cash_summary' %}active{% endif %}" href="{% url 'billing:cash_summary' %}">Daily cash</a></li>
+<ul class="nav nav-tabs mb-3 flex-nowrap overflow-auto d-print-none">
+  <li class="nav-item"><a class="nav-link text-nowrap {% if url == 'invoices' or url == 'invoice_detail' %}active{% endif %}" href="{% url 'billing:invoices' %}"><i class="bi bi-receipt"></i> Invoices</a></li>
+  <li class="nav-item"><a class="nav-link text-nowrap {% if url == 'payments' %}active{% endif %}" href="{% url 'billing:payments' %}"><i class="bi bi-cash-coin"></i> Payments</a></li>
+  <li class="nav-item"><a class="nav-link text-nowrap {% if url == 'cash_summary' %}active{% endif %}" href="{% url 'billing:cash_summary' %}"><i class="bi bi-wallet2"></i> Daily cash</a></li>
+  <li class="nav-item"><a class="nav-link text-nowrap {% if url == 'finance' %}active{% endif %}" href="{% url 'billing:finance' %}"><i class="bi bi-graph-up-arrow"></i> Finance</a></li>
 </ul>
 {% endwith %}

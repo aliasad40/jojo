@@ -1,27 +1,57 @@
 {% extends "base.html" %}
 {% block title %}Daily cash{% endblock %}
 {% block content %}
-<h1 class="h4">Billing</h1>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-wallet2"></i> Daily cash</h1>
+    <p class="page-sub">{{ day|date:"d-m-Y" }}: Rs {{ total|floatformat:"2g" }} from {{ count }} payment{{ count|pluralize }}</p>
+  </div>
+  <div class="page-actions d-print-none">
+    <button type="button" class="btn btn-light" onclick="window.print()"><i class="bi bi-printer"></i> Print</button>
+  </div>
+</div>
 {% include "billing/_nav.html" %}
-<form method="get" class="row g-2 mb-3">
-  <div class="col-8 col-md-3"><input type="date" name="date" value="{{ day|date:'Y-m-d' }}" class="form-control" aria-label="Date"></div>
-  <div class="col-4 col-md-1"><button class="btn btn-primary w-100">Show</button></div>
+
+<form method="get" class="filter-bar d-print-none">
+  <input type="date" name="date" value="{{ day|date:'Y-m-d' }}" class="form-control" aria-label="Date">
+  <button class="btn btn-primary"><i class="bi bi-calendar-check"></i> Show</button>
 </form>
-<p class="fs-5">{{ day|date:"d M Y" }}: <strong>{{ total }}</strong> from {{ count }} payment{{ count|pluralize }}</p>
+
 <div class="row g-3">
   <div class="col-12 col-md-6">
-    <h2 class="h6">By method</h2>
-    <table class="table table-sm">
-      <thead><tr><th>Method</th><th class="text-end">Payments</th><th class="text-end">Amount</th></tr></thead>
-      <tbody>{% for row in by_method %}<tr><td>{{ row.label }}</td><td class="text-end">{{ row.count }}</td><td class="text-end">{{ row.total }}</td></tr>{% empty %}<tr><td colspan="3" class="text-muted">None.</td></tr>{% endfor %}</tbody>
-    </table>
+    <div class="panel-card">
+      <div class="panel-card-head">By method</div>
+      <div class="panel-card-body p-0">
+        <table class="table align-middle mb-0 table-mobile">
+          <thead><tr><th>Method</th><th class="text-end">Payments</th><th class="text-end">Amount</th></tr></thead>
+          <tbody>
+          {% for row in by_method %}
+          <tr><td data-label="Method">{{ row.label }}</td><td data-label="Payments" class="text-end">{{ row.count }}</td><td data-label="Amount" class="text-end">Rs {{ row.total|floatformat:"2g" }}</td></tr>
+          {% empty %}
+          <tr><td colspan="3" class="text-muted">No payments on this day.</td></tr>
+          {% endfor %}
+          </tbody>
+          {% if by_method %}<tfoot><tr><th>Total</th><th class="text-end">{{ count }}</th><th class="text-end">Rs {{ total|floatformat:"2g" }}</th></tr></tfoot>{% endif %}
+        </table>
+      </div>
+    </div>
   </div>
   <div class="col-12 col-md-6">
-    <h2 class="h6">By user</h2>
-    <table class="table table-sm">
-      <thead><tr><th>User</th><th class="text-end">Payments</th><th class="text-end">Amount</th></tr></thead>
-      <tbody>{% for row in by_user %}<tr><td>{{ row.received_by__username|default:"-" }}</td><td class="text-end">{{ row.count }}</td><td class="text-end">{{ row.total }}</td></tr>{% empty %}<tr><td colspan="3" class="text-muted">None.</td></tr>{% endfor %}</tbody>
-    </table>
+    <div class="panel-card">
+      <div class="panel-card-head">By user</div>
+      <div class="panel-card-body p-0">
+        <table class="table align-middle mb-0 table-mobile">
+          <thead><tr><th>User</th><th class="text-end">Payments</th><th class="text-end">Amount</th></tr></thead>
+          <tbody>
+          {% for row in by_user %}
+          <tr><td data-label="User">{{ row.received_by__username|default:"-" }}</td><td data-label="Payments" class="text-end">{{ row.count }}</td><td data-label="Amount" class="text-end">Rs {{ row.total|floatformat:"2g" }}</td></tr>
+          {% empty %}
+          <tr><td colspan="3" class="text-muted">No payments on this day.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}

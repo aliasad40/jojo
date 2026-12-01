@@ -69,6 +69,7 @@ Templates extend `base.html` and fill `{% block title %}` and `{% block content 
 | `run_jobs` | every minute (`icpanel-jobs.timer`) | compliance |
 | `integrity_run` | daily 00:30, **as root** (`icpanel-integrity.timer`) | compliance |
 | `retention_run` | daily 01:00 (`icpanel-retention.timer`) | compliance |
+| `purge_drafts [--days 30]` | daily 01:00, after retention (`icpanel-retention.timer`) | customers |
 | `render_mikrotik_script <router-name>` | install.sh (prints the `.rsc`) | radius |
 
 ## Files written by the panel, read by root helpers

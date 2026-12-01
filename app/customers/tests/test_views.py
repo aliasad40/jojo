@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
 from core.models import AuditLog
@@ -17,7 +18,8 @@ FORM = {
     "c-address": "Street 5",
     "c-type": "Residential",
     "c-ntn": "",
-    "c-maps_link": "https://maps.google.com/?q=31.4181,73.0791",
+    "c-latitude": "31.41817110",
+    "c-longitude": "73.07910730",
     "s-pppoe_password": "Kq7mZp2x",
     "s-mac_binding": "aa-bb-cc-dd-ee-ff",
     "s-static_ip": "",
@@ -58,61 +60,40 @@ def test_compliance_is_read_only(login, make_customer):
 def test_list_search(login, make_customer):
     make_customer()
     client = login("Operator")
-    for q in ("FSD-0001", "ali", "35202-1234567", "0300-123", "xyz.fsd"):
+    for q in ("FSD-0001", "ali", "35202-1234567", "3520212345671", "0300-123", "03001234567", "xyz.fsd"):
         assert b"FSD-0001" in client.get(reverse("customers:list"), {"q": q}).content, q
     assert b"FSD-0001" not in client.get(reverse("customers:list"), {"q": "nobody"}).content
-
-
-@pytest.mark.django_db
-def test_operator_creates_customer(login, site, city, area, package, nas):
-    client = login("Operator")
-    assert client.get(reverse("customers:create")).status_code == 200
-    response = client.post(reverse("customers:create"), _form(city, area, package, nas))
-    customer = Customer.objects.get()
-    assert response.status_code == 302 and response.url == reverse("customers:profile", args=[customer.pk])
-    assert customer.customer_id == "FSD-0001" and customer.ntn == "Not Applicable"
-    assert str(customer.latitude) == "31.418100" and str(customer.longitude) == "73.079100"
-    assert customer.service.mac_binding == "AA:BB:CC:DD:EE:FF"
-    assert customer.created_by is not None and AuditLog.objects.filter(action="customer.create").exists()
-
-
-@pytest.mark.django_db
-def test_form_errors(login, site, city, area, package, nas, make_customer):
-    make_customer(static_ip="100.64.0.9")
-    client = login("Operator")
-    bad = _form(city, area, package, nas, **{"c-type": "Corporate", "c-maps_link": "", "c-cnic": "123",
-                                             "s-static_ip": "100.64.0.9"})
-    response = client.post(reverse("customers:create"), bad)
-    assert response.status_code == 200
-    for field in ("ntn", "latitude", "cnic"):
-        assert field in response.context["cform"].errors
-    assert "static_ip" in response.context["sform"].errors
-    assert Customer.objects.count() == 1
-
-
-@pytest.mark.django_db
-def test_duplicate_cnic_form_requires_confirmation(login, site, city, area, package, nas, make_customer):
-    make_customer(cnic="33100-7654321-2")
-    client = login("Operator")
-    response = client.post(reverse("customers:create"), _form(city, area, package, nas))
-    assert response.status_code == 200 and response.context["duplicates"]
-    assert b"Same person, second connection" in response.content
-    confirmed = _form(city, area, package, nas, **{"c-confirm_second_connection": "on"})
-    response = client.post(reverse("customers:create"), confirmed)
-    assert response.status_code == 302 and Customer.objects.count() == 2
 
 
 @pytest.mark.django_db
 def test_edit_keeps_password_when_blank(login, make_customer, city, area, nas):
     customer = make_customer()
     client = login("Operator")
-    data = {**_form(city, area, customer.service.package, nas), "c-cnic": customer.cnic, "s-pppoe_password": ""}
+    assert client.get(reverse("customers:edit", args=[customer.pk])).status_code == 200
+    data = {**_form(city, area, customer.service.package, nas), "c-cnic": "3520212345671", "s-pppoe_password": ""}
     del data["s-package"]
     response = client.post(reverse("customers:edit", args=[customer.pk]), data)
     assert response.status_code == 302
     service = Service.objects.get()
     assert service.pppoe_password == "Abc23456" and service.customer.name == "Sara Ahmed"
     assert service.customer.versions.count() == 2
+    # Typed with dashes / without dashes, stored in one form; 8 decimals kept.
+    assert service.customer.mobile == "03217654321" and service.customer.cnic == "35202-1234567-1"
+    assert service.customer.latitude == Decimal("31.41817110")
+
+
+@pytest.mark.django_db
+def test_edit_replaces_kyc_file(login, make_customer, city, area, nas, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    customer = make_customer()
+    customer.cnic_back.save("x.pdf", SimpleUploadedFile("x.pdf", b"%PDF-1.4 old"), save=True)
+    old = tmp_path / customer.cnic_back.name
+    data = {**_form(city, area, customer.service.package, nas), "c-cnic": customer.cnic, "s-pppoe_password": "",
+            "k-cnic_back": SimpleUploadedFile("new.pdf", b"%PDF-1.4 new")}
+    del data["s-package"]
+    assert login("Operator").post(reverse("customers:edit", args=[customer.pk]), data).status_code == 302
+    customer.refresh_from_db()
+    assert not old.exists() and (tmp_path / customer.cnic_back.name).read_bytes() == b"%PDF-1.4 new"
 
 
 @pytest.mark.django_db
@@ -181,6 +162,7 @@ def test_packages_admin_only_and_resync(login, make_customer, package):
     assert login("Operator").get(reverse("customers:packages")).status_code == 403
     client = login("Admin")
     assert client.get(reverse("customers:packages")).status_code == 200
+    assert client.get(reverse("customers:package_create")).status_code == 200
     response = client.post(reverse("customers:package_edit", args=[package.pk]),
                            {"name": package.name, "download_mbps": 15, "upload_mbps": 15, "price": "2500",
                             "is_active": "on"})

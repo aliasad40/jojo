@@ -1,12 +1,19 @@
 {% extends "base.html" %}
 {% block title %}{% if nas.pk %}Edit router{% else %}Add router{% endif %}{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">{% if nas.pk %}Edit {{ nas.name }}{% else %}Add router{% endif %}</h1>
-<form method="post" novalidate>{% csrf_token %}
-  {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
-  <div class="row g-3 mb-3">{% for field in form %}{% include "customers/_field.html" %}{% endfor %}</div>
-  {% if not nas.pk %}<p class="small text-muted">The RADIUS secret and API password are generated on save and included in the MikroTik script.</p>{% endif %}
-  <button class="btn btn-primary">Save</button>
-  <a class="btn btn-link" href="{% url 'radius:routers' %}">Cancel</a>
-</form>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-router" aria-hidden="true"></i> {% if nas.pk %}Edit {{ nas.name }}{% else %}New router{% endif %}</h1>
+    {% if not nas.pk %}<p class="page-sub">The RADIUS secret and API password are generated on save and included in the MikroTik script.</p>{% endif %}
+  </div>
+  <div class="page-actions"><a class="btn btn-light" href="{% url 'radius:routers' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Routers</a></div>
+</div>
+<form method="post" novalidate class="panel-card"><div class="panel-card-body">{% csrf_token %}
+  {% for error in form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endfor %}
+  <div class="row g-3">{% for field in form %}{% include "customers/_field.html" %}{% endfor %}</div>
+  <div class="form-actions">
+    <a class="btn btn-light" href="{% url 'radius:routers' %}">Cancel</a>
+    <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Save</button>
+  </div>
+</div></form>
 {% endblock %}

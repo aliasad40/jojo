@@ -1,81 +1,133 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Settings</h1>
-<ul class="nav nav-tabs flex-wrap mb-3">
-  {% for key, label in tabs %}
-  <li class="nav-item"><a class="nav-link {% if key == tab %}active{% endif %}" {% if key == tab %}aria-current="page"{% endif %} href="?tab={{ key }}">{{ label }}</a></li>
-  {% endfor %}
-</ul>
-
-{% if form %}
-<div class="row"><div class="col-12 col-lg-8 col-xl-6">
-  <form method="post" enctype="multipart/form-data" action="?tab={{ tab }}" class="card card-body">{% csrf_token %}
-    {% if tab == "notifications" %}
-      <p class="small mb-2">Telegram token: <strong>{{ site_obj.telegram_bot_token_enc|yesno:"set,not set" }}</strong>
-        · SMTP password: <strong>{{ site_obj.smtp_password_enc|yesno:"set,not set" }}</strong></p>
-      {% include "core/_fields.html" with fields=form.main_fields %}
-      <h2 class="h6 mt-2">Alert rules</h2>
-      {% include "core/_fields.html" with fields=form.rule_fields %}
-    {% else %}
-      {% include "core/_fields.html" %}
-    {% endif %}
-    {% if tab == "offsite" %}<p class="form-text">Allow-list: one IP or network per line (e.g. 203.0.113.10 or 203.0.113.0/28). Empty = ports 22 and 443 open to all. Saving a changed list updates the firewall.</p>{% endif %}
-    <div><button class="btn btn-primary">Save</button></div>
-  </form>
-  {% if tab == "notifications" %}{% url 'nms:telegram_test' as tg_url %}{% if tg_url %}
-  <form method="post" action="{{ tg_url }}" class="mt-2">{% csrf_token %}
-    <button class="btn btn-outline-secondary btn-sm">Send test message</button>
-  </form>{% endif %}{% endif %}
-</div></div>
-
-{% elif tab == "cities" %}
-<a class="btn btn-primary btn-sm mb-3" href="{% url 'core:crud_new' 'city' %}">Add city</a>
-{% for city in cities %}
-<div class="card mb-3"><div class="card-body">
-  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-    <h2 class="h6 mb-0 me-auto">{{ city.name }} <span class="badge text-bg-secondary">{{ city.code }}</span></h2>
-    <a class="btn btn-outline-secondary btn-sm" href="{% url 'core:crud_edit' 'city' city.pk %}">Edit</a>
-    <form method="post" action="{% url 'core:crud_delete' 'city' city.pk %}" onsubmit="return confirm('Delete this city?')">{% csrf_token %}<button class="btn btn-outline-danger btn-sm">Delete</button></form>
-    <a class="btn btn-outline-primary btn-sm" href="{% url 'core:crud_new' 'area' %}?city={{ city.pk }}">Add area</a>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-gear" aria-hidden="true"></i> Settings</h1>
+    <p class="page-sub">Company, billing, notifications and server options</p>
   </div>
-  <ul class="list-group list-group-flush">
-    {% for area in city.areas.all %}
-    <li class="list-group-item d-flex align-items-center gap-2 px-0">
-      <span class="me-auto">{{ area.name }}</span>
-      <a class="btn btn-link btn-sm" href="{% url 'core:crud_edit' 'area' area.pk %}">Edit</a>
-      <form method="post" action="{% url 'core:crud_delete' 'area' area.pk %}" onsubmit="return confirm('Delete this area?')">{% csrf_token %}<button class="btn btn-link btn-sm text-danger">Delete</button></form>
-    </li>
-    {% empty %}<li class="list-group-item px-0 text-body-secondary">No areas yet.</li>{% endfor %}
-  </ul>
-</div></div>
-{% empty %}<p class="text-body-secondary">No cities yet.</p>{% endfor %}
+</div>
 
-{% elif tab == "routers" %}
-{% url 'radius:routers' as routers_url %}
-<p>Routers (NAS), their RADIUS secrets and the MikroTik setup script are managed on the Routers page.</p>
-{% if routers_url %}<a class="btn btn-primary" href="{{ routers_url }}">Open Routers</a>{% else %}<p class="text-body-secondary">The Routers page is not installed.</p>{% endif %}
+<div class="row g-4">
+  <div class="col-12 col-lg-3">
+    <nav class="nav nav-pills flex-lg-column gap-1 settings-nav" aria-label="Settings sections">
+      {% for key, label, icon in tabs %}
+      <a class="nav-link {% if key == tab %}active{% endif %}" {% if key == tab %}aria-current="page"{% endif %} href="?tab={{ key }}"><i class="bi {{ icon }}" aria-hidden="true"></i> {{ label }}</a>
+      {% endfor %}
+    </nav>
+  </div>
 
-{% elif tab == "portmap" %}
-<a class="btn btn-primary btn-sm mb-3" href="{% url 'core:crud_new' 'port' %}">Add port</a>
-<div class="table-responsive"><table class="table table-sm align-middle">
-  <thead><tr><th>Protocol</th><th>Port</th><th>Application</th><th></th></tr></thead>
-  <tbody>{% for p in ports %}
-  <tr><td>{{ p.get_protocol_display }}</td><td>{{ p.port }}</td><td>{{ p.label }}</td>
-    <td class="text-end text-nowrap"><a class="btn btn-link btn-sm" href="{% url 'core:crud_edit' 'port' p.pk %}">Edit</a>
-      <form class="d-inline" method="post" action="{% url 'core:crud_delete' 'port' p.pk %}" onsubmit="return confirm('Delete this port?')">{% csrf_token %}<button class="btn btn-link btn-sm text-danger">Delete</button></form></td></tr>
-  {% empty %}<tr><td colspan="4" class="text-body-secondary">No ports mapped.</td></tr>{% endfor %}</tbody>
-</table></div>
+  <div class="col-12 col-lg-9 col-xxl-7">
+  {% if form %}
+    <form method="post" enctype="multipart/form-data" action="?tab={{ tab }}" class="panel-card">{% csrf_token %}
+      <div class="panel-card-head">{{ tab_label }}</div>
+      <div class="panel-card-body">
+      {% if tab == "notifications" %}
+        <p class="small mb-3"><i class="bi bi-key" aria-hidden="true"></i> Telegram token: <strong>{{ site_obj.telegram_bot_token_enc|yesno:"set,not set" }}</strong>
+          · SMTP password: <strong>{{ site_obj.smtp_password_enc|yesno:"set,not set" }}</strong></p>
+        <div class="form-section-title">Telegram and email</div>
+        {% include "core/_fields.html" with fields=form.main_fields %}
+        <div class="form-section-title">Backup alerts</div>
+        {% include "core/_fields.html" with fields=form.backup_fields %}
+        <div class="form-section-title">Alert rules</div>
+        <div class="row g-3">
+          {% for f in form.rule_fields %}
+          <div class="col-12 col-md-6">
+            <label class="form-label" for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+            {% for e in f.errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
+          </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        {% if tab == "company" and site_obj.login_background %}
+        <div class="mb-3"><span class="form-label d-block">Current login picture</span>
+          <img src="{{ site_obj.login_background.url }}" alt="Current login background" class="settings-preview"></div>
+        {% endif %}
+        {% include "core/_fields.html" %}
+      {% endif %}
+      {% if tab == "offsite" %}<p class="form-text">Allow-list: one IP or network per line (e.g. 203.0.113.10 or 203.0.113.0/28). Empty = ports 22 and 443 open to all. Saving a changed list updates the firewall.</p>{% endif %}
+        <div class="form-actions">
+          <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Save</button>
+        </div>
+      </div>
+    </form>
+    {% if tab == "notifications" %}{% url 'nms:telegram_test' as tg_url %}{% if tg_url %}
+    <form method="post" action="{{ tg_url }}">{% csrf_token %}
+      <button class="btn btn-light btn-sm"><i class="bi bi-send" aria-hidden="true"></i> Send test message</button>
+    </form>{% endif %}{% endif %}
 
-{% elif tab == "backup" %}
-<dl class="row">
-  <dt class="col-sm-4">Last backup</dt>
-  <dd class="col-sm-8">{{ backup.last_backup|default:"none found" }}{% if backup.backup_stale %} <span class="badge text-bg-warning">stale</span>{% endif %}</dd>
-  <dt class="col-sm-4">Last off-site sync</dt>
-  <dd class="col-sm-8">{% if site_obj.offsite_target %}{{ backup.last_offsite|default:"never" }}{% if backup.offsite_stale %} <span class="badge text-bg-warning">stale</span>{% endif %}{% else %}<span class="badge text-bg-warning">not configured</span>{% endif %}</dd>
-  <dt class="col-sm-4">Backup private key on server</dt>
-  <dd class="col-sm-8">{% if backup.key_present is None %}unknown (not readable by the panel){% elif backup.key_present %}<span class="badge text-bg-danger">still present</span>{% else %}removed{% endif %}</dd>
-</dl>
-{% if backup.key_present %}<div class="alert alert-danger">/root/icpanel-backup-key.txt is still on the server. Copy it somewhere safe off the server, then delete it.</div>{% endif %}
-{% endif %}
+  {% elif tab == "cities" %}
+    <div class="panel-card">
+      <div class="panel-card-head">Cities &amp; areas <span><a class="btn btn-primary btn-sm" href="{% url 'core:crud_new' 'city' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New city</a></span></div>
+      <div class="panel-card-body">
+      {% for city in cities %}
+        <div class="border rounded-3 p-3 mb-3">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h6 mb-0 me-auto"><i class="bi bi-geo-alt text-primary" aria-hidden="true"></i> {{ city.name }} <span class="badge text-bg-light border">{{ city.code }}</span></h2>
+            <a class="btn btn-light btn-sm" href="{% url 'core:crud_new' 'area' %}?city={{ city.pk }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New area</a>
+            <a class="btn btn-light btn-sm" href="{% url 'core:crud_edit' 'city' city.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+            <form method="post" action="{% url 'core:crud_delete' 'city' city.pk %}" onsubmit="return confirm('Delete this city?')">{% csrf_token %}<button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash" aria-hidden="true"></i> Delete</button></form>
+          </div>
+          <ul class="list-group list-group-flush">
+            {% for area in city.areas.all %}
+            <li class="list-group-item d-flex align-items-center gap-2 px-0">
+              <span class="me-auto">{{ area.name }}</span>
+              <a class="btn btn-link btn-sm" href="{% url 'core:crud_edit' 'area' area.pk %}" aria-label="Edit area {{ area.name }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+              <form method="post" action="{% url 'core:crud_delete' 'area' area.pk %}" onsubmit="return confirm('Delete this area?')">{% csrf_token %}<button class="btn btn-link btn-sm text-danger" aria-label="Delete area {{ area.name }}"><i class="bi bi-trash" aria-hidden="true"></i></button></form>
+            </li>
+            {% empty %}<li class="list-group-item px-0 text-body-secondary small">No areas yet.</li>{% endfor %}
+          </ul>
+        </div>
+      {% empty %}
+        <div class="empty-state"><i class="bi bi-geo-alt" aria-hidden="true"></i><p>No cities yet.</p><a class="btn btn-primary" href="{% url 'core:crud_new' 'city' %}">Add the first one</a></div>
+      {% endfor %}
+      </div>
+    </div>
+
+  {% elif tab == "routers" %}
+    {% url 'radius:routers' as routers_url %}
+    <div class="panel-card">
+      <div class="panel-card-head">Routers</div>
+      <div class="panel-card-body">
+        <p>Routers (NAS), their RADIUS secrets and the MikroTik setup script are managed on the Routers page.</p>
+        {% if routers_url %}<a class="btn btn-primary" href="{{ routers_url }}"><i class="bi bi-router" aria-hidden="true"></i> Open Routers</a>{% else %}<p class="text-body-secondary">The Routers page is not installed.</p>{% endif %}
+      </div>
+    </div>
+
+  {% elif tab == "portmap" %}
+    <div class="page-head mb-3">
+      <p class="page-sub m-0">Maps a protocol and port to an application name for Annex-A reports.</p>
+      <div class="page-actions"><a class="btn btn-primary btn-sm" href="{% url 'core:crud_new' 'port' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New port</a></div>
+    </div>
+    <div class="table-card">
+      <table class="table table-hover align-middle mb-0 table-mobile">
+        <thead><tr><th>Protocol</th><th>Port</th><th>Application</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>{% for p in ports %}
+        <tr><td data-label="Protocol">{{ p.get_protocol_display }}</td><td data-label="Port" class="mono">{{ p.port }}</td><td data-label="Application">{{ p.label }}</td>
+          <td class="table-actions"><a class="btn btn-light btn-sm" href="{% url 'core:crud_edit' 'port' p.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+            <form method="post" action="{% url 'core:crud_delete' 'port' p.pk %}" onsubmit="return confirm('Delete this port?')">{% csrf_token %}<button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash" aria-hidden="true"></i> Delete</button></form></td></tr>
+        {% empty %}<tr><td colspan="4"><div class="empty-state"><i class="bi bi-diagram-3" aria-hidden="true"></i><p>No ports mapped.</p></div></td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+
+  {% elif tab == "backup" %}
+    <div class="panel-card">
+      <div class="panel-card-head">Backup status</div>
+      <div class="panel-card-body">
+        <dl class="kv">
+          <dt>Last backup</dt>
+          <dd>{{ backup.last_backup|default:"none found" }}{% if backup.backup_stale %} <span class="badge-status status-warning">Stale</span>{% endif %}</dd>
+          <dt>Last off-site sync</dt>
+          <dd>{% if site_obj.offsite_target %}{{ backup.last_offsite|default:"never" }}{% if backup.offsite_stale %} <span class="badge-status status-warning">Stale</span>{% endif %}{% else %}<span class="badge-status status-warning">Not configured</span>{% endif %}</dd>
+          <dt>Backup private key on server</dt>
+          <dd>{% if backup.key_present is None %}unknown (not readable by the panel){% elif backup.key_present %}<span class="badge-status status-critical">Still present</span>{% else %}Removed{% endif %}</dd>
+          <dt>Backup alerts</dt>
+          <dd>{% if site_obj.backup_alerts %}<span class="badge-status status-active">On</span>{% else %}<span class="badge-status status-disabled">Off</span> <span class="small text-body-secondary">(backups still run)</span>{% endif %}</dd>
+        </dl>
+        {% if backup.key_present %}<div class="alert alert-danger mt-3 mb-0"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> /root/icpanel-backup-key.txt is still on the server. Copy it somewhere safe off the server, then delete it.</div>{% endif %}
+      </div>
+    </div>
+  {% endif %}
+  </div>
+</div>
 {% endblock %}

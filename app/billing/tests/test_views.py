@@ -50,7 +50,7 @@ def test_pay_and_void_flow(client_op, invoice):
     client_op.post(reverse("billing:invoice_void", args=[invoice.pk]), {"reason": "x"})
     invoice.refresh_from_db()
     assert invoice.status == "paid"  # paid invoices cannot be voided
-    assert "1373" in client_op.get(reverse("billing:payments")).content.decode()
+    assert "1,373.00" in client_op.get(reverse("billing:payments")).content.decode()
     cash = client_op.get(reverse("billing:cash_summary")).content.decode()  # today: payment was just recorded
     assert "JazzCash" in cash and "op1" in cash
 

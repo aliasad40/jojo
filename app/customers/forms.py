@@ -1,16 +1,22 @@
+from decimal import Decimal
+
 from django import forms
 from django.core.exceptions import ValidationError
+from django.urls import reverse_lazy
 
 from customers.models import ANNEX_B_COLUMNS, NTN_NOT_APPLICABLE, Area, Customer, Package, Service
 from customers.validators import (
     normalize_mac,
-    parse_maps_link,
     validate_cnic,
+    validate_kyc_file,
     validate_latitude,
     validate_longitude,
     validate_mobile,
     validate_ntn,
 )
+
+KYC_ACCEPT = ".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+COORD_STEP = Decimal("0.00000001")  # 8 decimals = about 1 mm; the model stores exactly this
 
 
 def bootstrap(form):
@@ -25,23 +31,25 @@ def bootstrap(form):
         widget.attrs.setdefault("class", css)
 
 
-class CustomerForm(forms.ModelForm):
-    maps_link = forms.CharField(
-        label="Google Maps link", required=False, help_text="Paste a full Google Maps link to fill latitude/longitude."
-    )
+class BasicForm(forms.ModelForm):
+    """Wizard step 1: who the customer is."""
+
+    # Declared (not model-derived): input may carry dashes or +92, longer than the stored value.
+    mobile = forms.CharField(label="Mobile", max_length=20, help_text="11 digits, e.g. 03001234567.",
+                             widget=forms.TextInput(attrs={"inputmode": "tel", "autocomplete": "off"}))
+    cnic = forms.CharField(label="CNIC", max_length=20, help_text="13 digits, e.g. 3520212345671.",
+                           widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "off"}))
     confirm_second_connection = forms.BooleanField(label="Same person, second connection", required=False)
 
     class Meta:
         model = Customer
-        fields = [key for key, _label in ANNEX_B_COLUMNS if key != "customer_id"]
-        widgets = {"address": forms.Textarea(attrs={"rows": 2})}
+        fields = ["name", "mobile", "alt_contact", "email", "cnic", "type", "ntn"]
+        help_texts = {"ntn": "Corporate only, e.g. 1234567-8."}
+        widgets = {}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["latitude"].required = False
-        self.fields["longitude"].required = False
         self.fields["ntn"].required = False
-        self.fields["area"].queryset = Area.objects.select_related("city")
         bootstrap(self)
 
     def clean_cnic(self):
@@ -52,22 +60,6 @@ class CustomerForm(forms.ModelForm):
 
     def clean(self):
         data = super().clean()
-        if data.get("maps_link"):
-            coords = parse_maps_link(data["maps_link"])
-            if coords is None:
-                self.add_error("maps_link", "No coordinates found. Paste the full link (not a maps.app.goo.gl link).")
-            else:
-                data["latitude"], data["longitude"] = coords
-        for field, check in (("latitude", validate_latitude), ("longitude", validate_longitude)):
-            if field in self.errors:
-                continue
-            if data.get(field) is None:
-                self.add_error(field, "Required (or paste a Google Maps link).")
-            else:
-                try:
-                    check(data[field])
-                except ValidationError as exc:
-                    self.add_error(field, exc)
         if data.get("type") == Customer.TYPE_RESIDENTIAL:
             data["ntn"] = NTN_NOT_APPLICABLE
         elif data.get("type") == Customer.TYPE_CORPORATE:
@@ -75,9 +67,80 @@ class CustomerForm(forms.ModelForm):
                 validate_ntn(data.get("ntn"))
             except ValidationError as exc:
                 self.add_error("ntn", exc)
+        return data
+
+
+def _coordinate(check, label, hint):
+    def clean(self):
+        value = self.cleaned_data.get(label.lower())
+        return check(value).quantize(COORD_STEP)
+
+    field = forms.DecimalField(label=label, help_text=hint, widget=forms.TextInput(attrs={"inputmode": "decimal"}))
+    return field, clean
+
+
+class AddressForm(forms.ModelForm):
+    """Wizard step 2: where the connection is. Areas are filtered by city (htmx)."""
+
+    latitude, clean_latitude = _coordinate(validate_latitude, "Latitude", "23 to 37, e.g. 31.41817110")
+    longitude, clean_longitude = _coordinate(validate_longitude, "Longitude", "60 to 78, e.g. 73.07910730")
+
+    class Meta:
+        model = Customer
+        fields = ["city", "area", "address", "latitude", "longitude"]
+        widgets = {"address": forms.Textarea(attrs={"rows": 2})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        city = self.data.get(self.add_prefix("city")) if self.is_bound else self.instance.city_id
+        self.fields["area"].queryset = Area.objects.filter(city_id=city) if city else Area.objects.none()
+        self.fields["city"].widget.attrs.update({
+            "hx-get": reverse_lazy("customers:areas"), "hx-target": f"#{self['area'].auto_id}",
+            "hx-trigger": "change", "hx-swap": "innerHTML",
+        })
+        bootstrap(self)
+
+    def clean(self):
+        data = super().clean()
         if data.get("area") and data.get("city") and data["area"].city_id != data["city"].pk:
             self.add_error("area", "Area is not in the selected city.")
         return data
+
+
+class CustomerForm(BasicForm, AddressForm):
+    """Edit an existing customer: every Annex-B field on one form."""
+
+    class Meta(BasicForm.Meta):
+        fields = [key for key, _label in ANNEX_B_COLUMNS if key != "customer_id"]
+        widgets = {**BasicForm.Meta.widgets, **AddressForm.Meta.widgets}
+
+
+class KycForm(forms.ModelForm):
+    """CNIC pictures (private). Required in the wizard unless already uploaded; optional on edit."""
+
+    class Meta:
+        model = Customer
+        fields = ["cnic_front", "cnic_back"]
+        help_texts = {"cnic_front": "JPEG, PNG or PDF, up to 5 MB.", "cnic_back": "JPEG, PNG or PDF, up to 5 MB."}
+
+    def __init__(self, *args, required=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.fields.items():
+            field.required = required and not getattr(self.instance, name)
+            field.widget = forms.FileInput(attrs={"accept": KYC_ACCEPT})
+        bootstrap(self)
+
+    def _clean_file(self, name):
+        upload = self.cleaned_data.get(name)
+        if upload and hasattr(upload, "content_type"):  # a new upload, not the stored file
+            upload.name = f"cnic{validate_kyc_file(upload)}"  # real name is random (kyc_upload_to)
+        return upload
+
+    def clean_cnic_front(self):
+        return self._clean_file("cnic_front")
+
+    def clean_cnic_back(self):
+        return self._clean_file("cnic_back")
 
 
 class ServiceForm(forms.ModelForm):
@@ -87,6 +150,8 @@ class ServiceForm(forms.ModelForm):
         model = Service
         fields = ["package", "pppoe_password", "mac_binding", "static_ip", "nas"]
         labels = {"pppoe_password": "PPPoE password", "mac_binding": "MAC binding", "nas": "Router"}
+        help_texts = {"pppoe_password": "Generated; you may change it.", "mac_binding": "Optional.",
+                      "static_ip": "Optional."}
 
     def __init__(self, *args, editing=False, **kwargs):
         super().__init__(*args, **kwargs)
@@ -110,6 +175,12 @@ class ServiceForm(forms.ModelForm):
 
     def clean_mac_binding(self):
         return normalize_mac(self.cleaned_data.get("mac_binding"))
+
+    def draft_data(self):
+        """JSON-safe copy of the valid data, fed back as `data=` on later steps."""
+        data = self.cleaned_data
+        return {"package": data["package"].pk, "nas": data["nas"].pk, "pppoe_password": data["pppoe_password"],
+                "mac_binding": data["mac_binding"], "static_ip": data["static_ip"] or ""}
 
 
 class PackageForm(forms.ModelForm):

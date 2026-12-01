@@ -86,6 +86,7 @@ def create_invoice(customer, lines, kind, service=None, period=None, user=None, 
         )
     if not built:
         raise ValidationError("An invoice needs at least one line.")
+    built.sort(key=lambda line: line.item_type.sort_order)  # stable: ids follow the print order
     totals = tax.invoice_totals(amounts, listed if site.prices_include_tax else None)
 
     issue_date = timezone.localdate(now)

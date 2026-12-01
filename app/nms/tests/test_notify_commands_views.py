@@ -155,9 +155,23 @@ def test_dashboard_renders_tiles(client, nas):
     open_alert("router_down", "critical", "NAS-1 Router down since 14:05 PKT", nas)
     client.force_login(make_user("viewer", COMPLIANCE))
     html = client.get(reverse("nms:dashboard")).content.decode()
-    for label in ["Total customers", "Online now", "Expiring in 3 days", "Unpaid amount", "Open tickets",
-                  "Routers down", "NAS-1 Router down since 14:05 PKT"]:
+    for label in ["Active customers", "Online now", "Expiring in 3 days", "Collected today", "Outstanding",
+                  "Open tickets", "Routers down", "NAS-1 Router down since 14:05 PKT", "No open tickets."]:
         assert label in html
+    assert "Off-site sync is not configured" not in html  # backup alerts are off by default
+
+
+def test_dashboard_lists_open_tickets_high_priority_first(client, nas):
+    from helpdesk.models import Ticket
+
+    Ticket.objects.create(number="TKT-000001", category="other", subject="Old normal", priority="normal")
+    Ticket.objects.create(number="TKT-000002", category="no_internet", subject="Urgent outage", priority="high")
+    Ticket.objects.create(number="TKT-000003", category="billing", subject="Closed one", status="closed")
+    client.force_login(make_user("op2", OPERATOR))
+    html = client.get(reverse("nms:dashboard")).content.decode()
+    assert "Closed one" not in html
+    assert html.index("Urgent outage") < html.index("Old normal")
+    assert reverse("helpdesk:ticket", args=[Ticket.objects.get(number="TKT-000002").pk]) in html
 
 
 def test_dashboard_requires_login(client):

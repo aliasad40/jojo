@@ -1,0 +1,21 @@
+<div class="panel-card">
+  <div class="panel-card-head">CNIC pictures (KYC)</div>
+  <div class="panel-card-body">
+    {% for error in kform.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+    <div class="row g-3">
+      {% for field in kform %}
+      {% include "customers/_field.html" %}
+      {% endfor %}
+    </div>
+    {% if draft.cnic_front or draft.cnic_back %}
+    <div class="mt-2"><span class="form-text">Already uploaded (choose a file only to replace it):</span> {% include "customers/_kyc_links.html" with customer=draft %}</div>
+    {% endif %}
+  </div>
+</div>
+<div class="panel-card">
+  <div class="panel-card-head">Service</div>
+  <div class="panel-card-body">
+    {% for error in sform.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+    <div class="row g-3">{% for field in sform %}{% include "customers/_field.html" %}{% endfor %}</div>
+  </div>
+</div>

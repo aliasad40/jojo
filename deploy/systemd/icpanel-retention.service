@@ -10,6 +10,7 @@ Type=oneshot
 User=icpanel
 Group=icpanel
 ExecStart=/opt/icpanel/bin/icpanel-manage retention_run
+ExecStart=/opt/icpanel/bin/icpanel-manage purge_drafts
 TimeoutStartSec=2h
 NoNewPrivileges=yes
 ProtectSystem=full

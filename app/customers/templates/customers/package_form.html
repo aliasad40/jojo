@@ -1,10 +1,19 @@
 {% extends "base.html" %}
-{% block title %}{% if package.pk %}Edit package{% else %}Add package{% endif %}{% endblock %}
+{% block title %}{% if package.pk %}Edit package{% else %}New package{% endif %}{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">{% if package.pk %}Edit {{ package.name }}{% else %}Add package{% endif %}</h1>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-box-seam" aria-hidden="true"></i> {% if package.pk %}Edit {{ package.name }}{% else %}New package{% endif %}</h1>
+    <p class="page-sub">Speed changes reach RADIUS now and live sessions at their next login</p>
+  </div>
+</div>
 <form method="post" novalidate>{% csrf_token %}
-  <div class="row g-3 mb-3">{% for field in form %}{% include "customers/_field.html" %}{% endfor %}</div>
-  <button class="btn btn-primary">Save</button>
-  <a class="btn btn-link" href="{% url 'customers:packages' %}">Cancel</a>
+  <div class="panel-card"><div class="panel-card-body">
+    <div class="row g-3">{% for field in form %}{% include "customers/_field.html" %}{% endfor %}</div>
+  </div></div>
+  <div class="form-actions">
+    <a class="btn btn-light" href="{% url 'customers:packages' %}">Cancel</a>
+    <button class="btn btn-primary">Save</button>
+  </div>
 </form>
 {% endblock %}

@@ -1,10 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Delete router{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Delete {{ nas.name }} ({{ nas.ip }})?</h1>
-<p>FreeRADIUS and the firewall stop accepting this router after the delete.</p>
-<form method="post">{% csrf_token %}
-  <button class="btn btn-danger">Delete</button>
-  <a class="btn btn-link" href="{% url 'radius:routers' %}">Cancel</a>
-</form>
+<div class="page-head">
+  <div><h1 class="page-title"><i class="bi bi-router" aria-hidden="true"></i> Delete router</h1></div>
+</div>
+<div class="row"><div class="col-12 col-lg-8 col-xl-6">
+  <form method="post" class="panel-card"><div class="panel-card-body">{% csrf_token %}
+    <p class="mb-2"><i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i> Delete <strong>{{ nas.name }}</strong> (<span class="mono">{{ nas.ip }}</span>)?</p>
+    <p class="text-body-secondary mb-0">FreeRADIUS and the firewall stop accepting this router after the delete.</p>
+    <div class="form-actions">
+      <a class="btn btn-light" href="{% url 'radius:routers' %}">Cancel</a>
+      <button class="btn btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Delete</button>
+    </div>
+  </div></form>
+</div></div>
 {% endblock %}

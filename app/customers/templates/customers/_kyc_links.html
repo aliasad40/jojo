@@ -1,0 +1,6 @@
+{% if customer.cnic_front or customer.cnic_back %}
+<div class="d-flex flex-wrap gap-2">
+  {% if customer.cnic_front %}<a class="btn btn-light btn-sm" href="{% url 'customers:kyc' customer.pk 'front' %}" target="_blank" rel="noopener"><i class="bi bi-person-vcard" aria-hidden="true"></i> CNIC front</a>{% endif %}
+  {% if customer.cnic_back %}<a class="btn btn-light btn-sm" href="{% url 'customers:kyc' customer.pk 'back' %}" target="_blank" rel="noopener"><i class="bi bi-person-vcard" aria-hidden="true"></i> CNIC back</a>{% endif %}
+</div>
+{% else %}-{% endif %}

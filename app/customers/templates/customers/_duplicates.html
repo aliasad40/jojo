@@ -1,0 +1,7 @@
+{% if duplicates %}
+<div class="alert alert-warning">
+  <p class="mb-2">Customers with this CNIC already exist:</p>
+  <ul class="mb-2">{% for d in duplicates %}<li><a href="{% url 'customers:profile' d.pk %}" target="_blank" rel="noopener">{{ d.customer_id }}</a> {{ d.name }} ({{ d.mobile }})</li>{% endfor %}</ul>
+  {% include "customers/_field.html" with field=confirm col="col-12" %}
+</div>
+{% endif %}

@@ -1,20 +1,33 @@
 {% extends "base.html" %}
 {% block title %}Helpdesk report{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Tickets by category</h1>
-<form method="get" class="row g-2 mb-3">
-  <div class="col-6 col-md-3"><label class="form-label small" for="from">From</label><input class="form-control form-control-sm" type="date" id="from" name="from" value="{{ date_from|date:'Y-m-d' }}"></div>
-  <div class="col-6 col-md-3"><label class="form-label small" for="to">To</label><input class="form-control form-control-sm" type="date" id="to" name="to" value="{{ date_to|date:'Y-m-d' }}"></div>
-  <div class="col-12 col-md-6 d-flex align-items-end gap-2">
-    <button class="btn btn-primary btn-sm">Show</button>
-    <button class="btn btn-outline-secondary btn-sm" name="export" value="xlsx">Export Excel</button>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-bar-chart" aria-hidden="true"></i> Tickets by category</h1>
+    <p class="page-sub">Tickets created between the two dates. Resolution time = resolved minus created.</p>
+  </div>
+  <div class="page-actions"><a class="btn btn-light" href="{% url 'helpdesk:tickets' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Tickets</a></div>
+</div>
+<form method="get" class="filter-bar" aria-label="Report period">
+  <div><label class="form-label" for="from">From</label><input class="form-control" type="date" id="from" name="from" value="{{ date_from|date:'Y-m-d' }}"></div>
+  <div><label class="form-label" for="to">To</label><input class="form-control" type="date" id="to" name="to" value="{{ date_to|date:'Y-m-d' }}"></div>
+  <div class="filter-actions">
+    <button class="btn btn-primary"><i class="bi bi-search" aria-hidden="true"></i> Show</button>
+    <button class="btn btn-light" name="export" value="xlsx"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Export Excel</button>
   </div>
 </form>
-<p class="small text-body-secondary">Tickets created between the two dates. Resolution time = resolved minus created.</p>
-<div class="table-responsive"><table class="table table-sm">
-  <thead><tr><th>Category</th><th class="text-end">Total</th><th class="text-end">Open</th><th class="text-end">Resolved</th><th class="text-end">Avg resolution (hours)</th></tr></thead>
-  <tbody>{% for r in rows %}
-  <tr><td>{{ r.label }}</td><td class="text-end">{{ r.total }}</td><td class="text-end">{{ r.open }}</td><td class="text-end">{{ r.resolved }}</td><td class="text-end">{{ r.avg_hours|default:"-" }}</td></tr>
-  {% endfor %}</tbody>
-</table></div>
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Category</th><th class="text-end">Total</th><th class="text-end">Open</th><th class="text-end">Resolved</th><th class="text-end">Avg resolution (hours)</th></tr></thead>
+    <tbody>{% for r in rows %}
+    <tr>
+      <td data-label="Category" class="fw-semibold">{{ r.label }}</td>
+      <td data-label="Total" class="text-end">{{ r.total }}</td>
+      <td data-label="Open" class="text-end">{{ r.open }}</td>
+      <td data-label="Resolved" class="text-end">{{ r.resolved }}</td>
+      <td data-label="Avg resolution (hours)" class="text-end">{{ r.avg_hours|default:"-" }}</td>
+    </tr>
+    {% empty %}<tr><td colspan="5"><div class="empty-state"><i class="bi bi-inbox" aria-hidden="true"></i><p>No tickets in this period.</p></div></td></tr>{% endfor %}</tbody>
+  </table>
+</div>
 {% endblock %}

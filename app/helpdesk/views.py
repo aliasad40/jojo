@@ -101,7 +101,7 @@ def customer_search(request):
     q = (request.GET.get("customer_ref") or request.GET.get("q") or "").strip()
     rows = []
     if len(q) >= 2:
-        rows = Customer.objects.filter(
+        rows = Customer.registered.filter(
             Q(customer_id__icontains=q) | Q(name__icontains=q) | Q(mobile__icontains=q)
         ).only("customer_id", "name", "mobile")[:10]
     return render(request, "helpdesk/_customer_options.html", {"rows": rows})

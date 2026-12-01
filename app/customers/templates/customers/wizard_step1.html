@@ -1,0 +1,10 @@
+<div class="panel-card">
+  <div class="panel-card-head">Basic details</div>
+  <div class="panel-card-body">
+    {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+    {% include "customers/_duplicates.html" with confirm=form.confirm_second_connection %}
+    <div class="row g-3">
+      {% for field in form %}{% if field.name != 'confirm_second_connection' %}{% include "customers/_field.html" %}{% endif %}{% endfor %}
+    </div>
+  </div>
+</div>

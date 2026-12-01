@@ -1,24 +1,75 @@
 {% extends "base.html" %}
 {% block title %}Connection Logs{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Connection Logs (Annex-A)</h1>
-<form method="post" class="row g-2 align-items-end mb-3">{% csrf_token %}
-  {% include "compliance/_fields.html" %}
-  <div class="col-12 col-md-auto d-flex gap-2 flex-wrap">
-    <button class="btn btn-primary">Search</button>
-    <button class="btn btn-outline-secondary" name="export" value="xlsx">Excel</button>
-    <button class="btn btn-outline-secondary" name="export" value="csv">CSV</button>
-    <button class="btn btn-outline-secondary" name="export" value="pdf">PDF</button>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-shield-check"></i> Connection Logs (Annex-A)</h1>
+    <p class="page-sub">{% if latest %}Latest connections, all routers. {% endif %}{% if start %}Window {{ start|date:"d-m-Y H:i:s" }} to {{ end|date:"d-m-Y H:i:s" }} PKT{% endif %}</p>
   </div>
-  <div class="col-12 small text-body-secondary">Window at most 24 hours, Pakistan time. Screen shows up to {{ limit }} rows; Excel/CSV up to {{ limits.csv }}, PDF up to {{ limits.pdf }}.</div>
-</form>
-{% if rows is not None %}
-<p class="small">{{ rows|length }} row{{ rows|length|pluralize }}{% if truncated %} <span class="badge text-bg-warning">more rows exist; narrow the search or export</span>{% endif %}</p>
-<div class="table-responsive">
-<table class="table table-sm table-striped small">
-  <thead><tr>{% for c in columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
-  <tbody>{% for row in rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="{{ columns|length }}">No connections found.</td></tr>{% endfor %}</tbody>
-</table>
+  <div class="page-actions">
+    <a class="btn btn-light" href="{% url 'compliance:connection_logs' %}"><i class="bi bi-arrow-clockwise"></i> Latest</a>
+  </div>
 </div>
+
+<form method="post" class="filter-bar filter-grid">{% csrf_token %}
+  {% with c2="col-6 col-md-4 col-xl-2" c3="col-12 col-md-4 col-xl-3" %}
+  <div class="small fw-semibold text-body-secondary mb-1"><i class="bi bi-clock"></i> When and where</div>
+  <div class="row g-2 mb-3">
+    {% include "compliance/_one_field.html" with field=form.window col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.start col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.end col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.router col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.protocol col="col-6 col-md-2 col-xl-1" %}
+    {% include "compliance/_one_field.html" with field=form.app col="col-6 col-md-3 col-xl-1" %}
+    {% include "compliance/_one_field.html" with field=form.sort col="col-6 col-md-3 col-xl-2" %}
+  </div>
+  <div class="small fw-semibold text-body-secondary mb-1"><i class="bi bi-diagram-3"></i> Addresses</div>
+  <div class="row g-2 mb-3">
+    {% include "compliance/_one_field.html" with field=form.private_ip col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.private_port col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.public_ip col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.public_port col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.dest_ip col=c2 %}
+    {% include "compliance/_one_field.html" with field=form.dest_port col=c2 %}
+  </div>
+  <div class="small fw-semibold text-body-secondary mb-1"><i class="bi bi-person"></i> Subscriber</div>
+  <div class="row g-2">
+    {% include "compliance/_one_field.html" with field=form.username col=c3 %}
+    {% include "compliance/_one_field.html" with field=form.customer_id col=c3 %}
+    {% include "compliance/_one_field.html" with field=form.cnic col=c3 %}
+    {% include "compliance/_one_field.html" with field=form.unattributed col=c3 %}
+  </div>
+  {% for e in form.non_field_errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
+  {% endwith %}
+  <div class="d-flex flex-wrap gap-2 mt-3">
+    <button class="btn btn-primary"><i class="bi bi-search"></i> Search</button>
+    <button class="btn btn-outline-secondary" name="export" value="xlsx"><i class="bi bi-file-earmark-excel"></i> Excel</button>
+    <button class="btn btn-outline-secondary" name="export" value="csv"><i class="bi bi-filetype-csv"></i> CSV</button>
+    <button class="btn btn-outline-secondary" name="export" value="pdf"><i class="bi bi-file-earmark-pdf"></i> PDF</button>
+  </div>
+  <p class="small text-body-secondary mt-2 mb-0">All filters combine. Window at most 24 hours, Pakistan time. Screen shows up to {{ limit }} rows; exports use the same filters, Excel/CSV up to {{ limits.csv }} rows, PDF up to {{ limits.pdf }}.</p>
+</form>
+
+{% if rows is not None %}
+<p class="small mb-2">
+  {{ count }} row{{ count|pluralize }}
+  {% if truncated %}<span class="badge text-bg-warning">Showing first {{ count }} of more; narrow the filters or export</span>{% endif %}
+</p>
+{% if rows %}
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile small">
+    <thead><tr>{% for c in columns %}<th scope="col">{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for cells, customer_pk, not_found in rows %}
+    <tr{% if not_found %} class="table-warning"{% endif %}>
+      {% for label, value in cells %}<td data-label="{{ label }}">{% if forloop.counter0 == 9 and customer_pk %}<a href="{% url 'customers:profile' customer_pk %}">{{ value }}</a>{% else %}{{ value }}{% endif %}</td>{% endfor %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><i class="bi bi-inbox"></i><p>No connections found in this window.</p></div>
+{% endif %}
 {% endif %}
 {% endblock %}

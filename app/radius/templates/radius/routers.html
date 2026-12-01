@@ -1,27 +1,34 @@
 {% extends "base.html" %}
 {% block title %}Routers{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center mb-3">
-  <h1 class="h4 mb-0 me-auto">Routers</h1>
-  <a class="btn btn-primary btn-sm" href="{% url 'radius:router_create' %}">Add router</a>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-router" aria-hidden="true"></i> Routers</h1>
+    <p class="page-sub">MikroTik routers (NAS) that send PPPoE logins to this panel</p>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="{% url 'radius:router_create' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New router</a></div>
 </div>
-<div class="table-responsive">
-<table class="table table-sm align-middle">
-  <thead><tr><th>Name</th><th>IP</th><th>RouterOS</th><th>Annex-A source</th><th>Location</th><th>Active</th><th></th></tr></thead>
-  <tbody>
-  {% for nas in routers %}
-    <tr>
-      <td>{{ nas.name }}</td><td>{{ nas.ip }}</td><td>v{{ nas.routeros_version }}</td><td>{{ nas.get_annex_a_source_display }}</td>
-      <td>{{ nas.location }}</td><td>{{ nas.is_active|yesno:"Yes,No" }}</td>
-      <td class="text-nowrap">
-        <a class="btn btn-outline-secondary btn-sm" href="{% url 'radius:router_edit' nas.pk %}">Edit</a>
-        <a class="btn btn-outline-primary btn-sm" href="{% url 'radius:router_script' nas.pk %}">Download MikroTik script</a>
-        {% if not nas.in_use %}<a class="btn btn-outline-danger btn-sm" href="{% url 'radius:router_delete' nas.pk %}">Delete</a>{% endif %}
-      </td>
-    </tr>
-  {% empty %}<tr><td colspan="7" class="text-muted">No routers.</td></tr>{% endfor %}
-  </tbody>
-</table>
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Name</th><th>IP</th><th>RouterOS</th><th>Annex-A source</th><th>Location</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+    {% for nas in routers %}
+      <tr>
+        <td data-label="Name" class="fw-semibold">{{ nas.name }}</td>
+        <td data-label="IP" class="mono">{{ nas.ip }}</td>
+        <td data-label="RouterOS">v{{ nas.routeros_version }}</td>
+        <td data-label="Annex-A source">{{ nas.get_annex_a_source_display }}</td>
+        <td data-label="Location">{{ nas.location|default:"-" }}</td>
+        <td data-label="Status">{% if nas.is_active %}<span class="badge-status status-active">Active</span>{% else %}<span class="badge-status status-disabled">Disabled</span>{% endif %}</td>
+        <td class="table-actions">
+          <a class="btn btn-light btn-sm" href="{% url 'radius:router_edit' nas.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+          <a class="btn btn-light btn-sm" href="{% url 'radius:router_script' nas.pk %}"><i class="bi bi-download" aria-hidden="true"></i> MikroTik script</a>
+          {% if not nas.in_use %}<a class="btn btn-outline-danger btn-sm" href="{% url 'radius:router_delete' nas.pk %}"><i class="bi bi-trash" aria-hidden="true"></i> Delete</a>{% endif %}
+        </td>
+      </tr>
+    {% empty %}<tr><td colspan="7"><div class="empty-state"><i class="bi bi-router" aria-hidden="true"></i><p>No routers yet.</p><a class="btn btn-primary" href="{% url 'radius:router_create' %}">Add the first one</a></div></td></tr>{% endfor %}
+    </tbody>
+  </table>
 </div>
-<p class="small text-muted">The script contains the RADIUS secret and API password. Apply it from a Safe Mode session after <code>/system backup save</code> and <code>/export</code>.</p>
+<div class="alert alert-warning small"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> The script contains the RADIUS secret and API password. Apply it from a Safe Mode session after <code>/system backup save</code> and <code>/export</code>.</div>
 {% endblock %}

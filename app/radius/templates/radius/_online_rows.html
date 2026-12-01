@@ -1,18 +1,18 @@
 {% for row in rows %}
 <tr>
-  <td><code>{{ row.username }}</code></td>
-  <td>{% if row.service %}<a href="{% url 'customers:profile' row.service.customer_id %}">{{ row.service.customer.customer_id }} {{ row.service.customer.name }}</a>{% else %}-{% endif %}</td>
-  <td>{{ row.framedipaddress|default:"-" }}</td>
-  <td>{{ row.callingstationid|default:"-" }}</td>
-  <td>{{ row.router }}</td>
-  <td>{% if row.uptime %}{{ row.acctstarttime|timesince }}{% else %}-{% endif %}</td>
-  <td class="text-end">{{ row.total_bytes|filesizeformat }}</td>
-  <td>
+  <td data-label="Username"><code>{{ row.username }}</code></td>
+  <td data-label="Customer">{% if row.service %}<a href="{% url 'customers:profile' row.service.customer_id %}"><span class="mono">{{ row.service.customer.customer_id }}</span> {{ row.service.customer.name }}</a>{% else %}-{% endif %}</td>
+  <td data-label="IP" class="mono">{{ row.framedipaddress|default:"-" }}</td>
+  <td data-label="MAC" class="mono small">{{ row.callingstationid|default:"-" }}</td>
+  <td data-label="Router">{{ row.router }}</td>
+  <td data-label="Uptime" class="text-nowrap">{% if row.uptime %}{{ row.acctstarttime|timesince }}{% else %}-{% endif %}</td>
+  <td data-label="Data" class="text-end text-nowrap">{{ row.total_bytes|filesizeformat }}</td>
+  <td class="table-actions">
     <form method="post" action="{% url 'radius:online_disconnect' row.pk %}" onsubmit="return confirm('Disconnect {{ row.username|escapejs }}?')">{% csrf_token %}
-      <button class="btn btn-outline-danger btn-sm">Disconnect</button>
+      <button class="btn btn-outline-danger btn-sm"><i class="bi bi-plug" aria-hidden="true"></i> Disconnect</button>
     </form>
   </td>
 </tr>
 {% empty %}
-<tr><td colspan="8" class="text-muted">No one is online.</td></tr>
+<tr><td colspan="8"><div class="empty-state"><i class="bi bi-wifi-off" aria-hidden="true"></i><p>No one is online.</p></div></td></tr>
 {% endfor %}

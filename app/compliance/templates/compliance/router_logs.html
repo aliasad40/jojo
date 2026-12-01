@@ -1,17 +1,27 @@
 {% extends "base.html" %}
 {% block title %}Router Logs{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Router Logs</h1>
-<form method="get" class="row g-2 align-items-end mb-3">
-  {% include "compliance/_fields.html" %}
-  <div class="col-12 col-md-auto"><button class="btn btn-primary">Show</button></div>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-journal-code"></i> Router Logs</h1>
+    <p class="page-sub">Syslog per router and day, with text search</p>
+  </div>
+</div>
+<form method="get" class="filter-bar">
+  <div class="row g-2 align-items-end">
+    {% include "compliance/_fields.html" %}
+    <div class="col-12 col-md-auto"><button class="btn btn-primary"><i class="bi bi-search"></i> Show</button></div>
+  </div>
 </form>
 {% if form.is_bound and form.is_valid %}
-  {% if not found %}<p>No log file for that router and day.</p>
+  {% if not found %}
+  <div class="empty-state"><i class="bi bi-inbox"></i><p>No log file for that router and day.</p></div>
   {% else %}
-  <p class="small">{{ lines|length }} line{{ lines|length|pluralize }}{% if capped %} <span class="badge text-bg-warning">first {{ cap }} only; add a search text</span>{% endif %}</p>
-  <pre class="small bg-body-tertiary p-2 border" style="max-height: 70vh; overflow: auto">{% for l in lines %}{{ l }}
-{% endfor %}</pre>
+  <div class="panel-card">
+    <div class="panel-card-head">{{ lines|length }} line{{ lines|length|pluralize }} <span>{% if capped %}<span class="badge text-bg-warning">First {{ cap }} only; add a search text</span>{% endif %}</span></div>
+    <div class="panel-card-body"><pre class="small mb-0" style="max-height: 70vh; overflow: auto">{% for l in lines %}{{ l }}
+{% endfor %}</pre></div>
+  </div>
   {% endif %}
 {% endif %}
 {% endblock %}

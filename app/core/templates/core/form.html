@@ -1,15 +1,21 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">{{ title }}</h1>
+<div class="page-head">
+  <div>
+    <h1 class="page-title">{% block page_icon %}{% if icon %}<i class="bi {{ icon }}" aria-hidden="true"></i>{% endif %}{% endblock %} {{ title }}</h1>
+    {% if subtitle %}<p class="page-sub">{{ subtitle }}</p>{% endif %}
+  </div>
+  {% if back %}<div class="page-actions"><a class="btn btn-light" href="{{ back }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back</a></div>{% endif %}
+</div>
 <div class="row"><div class="col-12 col-lg-8 col-xl-6">
-  <form method="post" enctype="multipart/form-data" class="card card-body">{% csrf_token %}
+  <form method="post" enctype="multipart/form-data" class="panel-card"><div class="panel-card-body">{% csrf_token %}
     {% include "core/_fields.html" %}
     {% block extra_fields %}{% endblock %}
-    <div class="d-flex gap-2">
-      <button class="btn btn-primary">{{ submit|default:"Save" }}</button>
-      {% if back %}<a class="btn btn-outline-secondary" href="{{ back }}">Cancel</a>{% endif %}
+    <div class="form-actions">
+      {% if back %}<a class="btn btn-light" href="{{ back }}">Cancel</a>{% endif %}
+      <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ submit|default:"Save" }}</button>
     </div>
-  </form>
+  </div></form>
 </div></div>
 {% endblock %}

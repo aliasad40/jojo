@@ -10,5 +10,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 - Django apps: customers, RADIUS sync/CoA/session hygiene, 30-day billing with tax engine and PDF invoices,
   Annex-A (IPFIX and syslog srcnat) and Annex-B, integrity manifest, archive, retention, NMS with Telegram
   alerts, helpdesk, settings, users, audit log.
+- UI: dark sidebar with icons, one page layout across all screens, phone card view, login page with company
+  logo and optional background picture; Bootstrap Icons vendored; hashed static file names after updates.
+- Customers: 4-step new-customer wizard with saved drafts (Incomplete tab, discard, purged after 30 days),
+  private CNIC front/back pictures (JPEG/PNG/PDF, audited views), mobile and CNIC typed without dashes,
+  coordinates up to 8 decimals with an automatic Google Maps link. Migration `customers 0002` rewrites stored
+  mobile numbers to `03001234567` (no audit row per number; this note is the record).
+- Billing: one-time charges listed before monthly charges, A4 invoice layout that never overlaps, Finance page
+  (collections, receivables aging, expiring services).
+- Annex-A: latest connections shown by default, filters for time, router, protocol, app, every IP/port and
+  subscriber; one time budget per search.
+- Dashboard: customer tickets card and finance tiles. Backup alerts are off by default (Settings switch).
 - Full installer (`install.sh`, `--config`), deploy templates, ops scripts (update, backup, restore,
   healthcheck, uninstall, offsite), CI (shellcheck, ruff, pytest on PostgreSQL, install test, release).

@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Finance{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-graph-up-arrow"></i> Finance</h1>
+    <p class="page-sub">Collections, billing and receivables as of {{ today|date:"d-m-Y" }}</p>
+  </div>
+</div>
+{% include "billing/_nav.html" %}
+
+<div class="row g-3 mb-3">
+  <div class="col-12 col-sm-6 col-xl-3"><div class="kpi"><div class="kpi-icon bg-success-subtle text-success"><i class="bi bi-cash"></i></div><div><div class="kpi-label">Collected today</div><div class="kpi-value" id="kpi-collected-today">Rs {{ kpi.collected_today|floatformat:"2g" }}</div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="kpi"><div class="kpi-icon bg-primary-subtle text-primary"><i class="bi bi-calendar-check"></i></div><div><div class="kpi-label">Collected this month</div><div class="kpi-value" id="kpi-collected-month">Rs {{ kpi.collected_month|floatformat:"2g" }}</div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="kpi"><div class="kpi-icon bg-info-subtle text-info"><i class="bi bi-receipt"></i></div><div><div class="kpi-label">Billed this month</div><div class="kpi-value" id="kpi-billed-month">Rs {{ kpi.billed_month|floatformat:"2g" }}</div></div></div></div>
+  <div class="col-12 col-sm-6 col-xl-3"><div class="kpi"><div class="kpi-icon bg-warning-subtle text-warning"><i class="bi bi-hourglass-split"></i></div><div><div class="kpi-label">Outstanding</div><div class="kpi-value" id="kpi-outstanding">Rs {{ kpi.outstanding|floatformat:"2g" }}</div></div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-12 col-lg-7">
+    <div class="panel-card">
+      <div class="panel-card-head">Receivables aging <span class="small text-muted">days past due date</span></div>
+      <div class="panel-card-body p-0">
+        <table class="table table-hover align-middle mb-0 table-mobile">
+          <thead><tr><th>Age</th><th class="text-end">Invoices</th><th class="text-end">Balance</th></tr></thead>
+          <tbody>
+          {% for b in aging %}
+          <tr>
+            <td data-label="Age"><a href="{% url 'billing:invoices' %}?aging={{ b.key|urlencode }}">{{ b.label }}</a></td>
+            <td data-label="Invoices" class="text-end">{{ b.count }}</td>
+            <td data-label="Balance" class="text-end">Rs {{ b.amount|floatformat:"2g" }}</td>
+          </tr>
+          {% endfor %}
+          </tbody>
+          <tfoot><tr><th>Total</th><th></th><th class="text-end">Rs {{ kpi.outstanding|floatformat:"2g" }}</th></tr></tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-5">
+    <div class="panel-card">
+      <div class="panel-card-head">Collections this month by method</div>
+      <div class="panel-card-body p-0">
+        {% if by_method %}
+        <table class="table align-middle mb-0 table-mobile">
+          <thead><tr><th>Method</th><th class="text-end">Payments</th><th class="text-end">Amount</th></tr></thead>
+          <tbody>
+          {% for row in by_method %}
+          <tr><td data-label="Method">{{ row.label }}</td><td data-label="Payments" class="text-end">{{ row.count }}</td><td data-label="Amount" class="text-end">Rs {{ row.total|floatformat:"2g" }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state"><i class="bi bi-inbox"></i><p>No payments this month.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel-card mb-3">
+  <div class="panel-card-head">Expiring in the next 5 days</div>
+  <div class="panel-card-body p-0">
+    {% if expiring %}
+    <table class="table table-hover align-middle mb-0 table-mobile">
+      <thead><tr><th>Service</th><th>Customer</th><th>Package</th><th>Expires</th><th>Renewal invoice</th></tr></thead>
+      <tbody>
+      {% for s in expiring %}
+      <tr>
+        <td data-label="Service">{{ s.pppoe_username }}</td>
+        <td data-label="Customer">{{ s.customer.customer_id }} {{ s.customer.name }}</td>
+        <td data-label="Package">{{ s.package.name }}</td>
+        <td data-label="Expires">{{ s.expires_at|date:"d-m-Y H:i" }}</td>
+        <td data-label="Renewal invoice">{% if s.renewal_pk %}<a href="{% url 'billing:invoice_detail' s.renewal_pk %}">{{ s.renewal_number }}</a> <span class="badge-status status-{{ s.renewal_status }}">{{ s.renewal_status|capfirst }}</span>{% else %}<span class="text-muted">Not generated yet</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><i class="bi bi-calendar-x"></i><p>No services expire in the next 5 days.</p></div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel-card">
+  <div class="panel-card-head">Recent payments <a class="small" href="{% url 'billing:payments' %}">All payments</a></div>
+  <div class="panel-card-body p-0">
+    {% if recent %}
+    <table class="table table-hover align-middle mb-0 table-mobile">
+      <thead><tr><th>Received</th><th>Invoice</th><th>Customer</th><th>Method</th><th>By</th><th class="text-end">Amount</th></tr></thead>
+      <tbody>
+      {% for p in recent %}
+      <tr>
+        <td data-label="Received">{{ p.received_on|date:"d-m-Y H:i" }}</td>
+        <td data-label="Invoice"><a href="{% url 'billing:invoice_detail' p.invoice_id %}">{{ p.invoice.number }}</a></td>
+        <td data-label="Customer">{{ p.invoice.customer.customer_id }} {{ p.invoice.customer.name }}</td>
+        <td data-label="Method">{{ p.get_method_display }}</td>
+        <td data-label="By">{{ p.received_by.username|default:"-" }}</td>
+        <td data-label="Amount" class="text-end">Rs {{ p.amount|floatformat:"2g" }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state"><i class="bi bi-inbox"></i><p>No payments yet.</p></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

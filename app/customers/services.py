@@ -4,6 +4,7 @@ import secrets
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from core.audit import audit
 from core.counters import next_number
@@ -20,7 +21,7 @@ def generate_password(length=8):
 
 
 def same_cnic(cnic, exclude_pk=None):
-    return Customer.objects.filter(cnic=cnic).exclude(pk=exclude_pk)
+    return Customer.registered.filter(cnic=cnic).exclude(pk=exclude_pk)
 
 
 def _check_cnic(customer, confirmed, user, request):
@@ -43,12 +44,19 @@ def _apply_type_rules(customer):
 
 
 def create_customer(customer, service, user, *, request=None, confirm_duplicate=False):
-    """Save a new customer and its (disabled) service. `customer`/`service` are unsaved instances."""
+    """Save a new customer and its (disabled) service. `customer` is unsaved or a draft; `service` is unsaved.
+
+    The Customer ID and PPPoE username are taken here, inside the transaction, so abandoned drafts and
+    refused creates leave no gap in the per-city counter.
+    """
     _apply_type_rules(customer)
     with transaction.atomic():
         _check_cnic(customer, confirm_duplicate, user, request)
         number = next_number(f"customer-{customer.city.code}")
         customer.customer_id = f"{customer.city.code}-{number:04d}"
+        customer.status = Customer.STATUS_ACTIVE
+        customer.draft_data = {}
+        customer.created_at = timezone.now()
         customer.created_by = user
         customer.save()
         service.customer = customer
@@ -62,6 +70,15 @@ def create_customer(customer, service, user, *, request=None, confirm_duplicate=
     return customer
 
 
+def create_from_draft(draft, service, user, *, request=None):
+    """Turn a wizard draft into a customer. Locks the draft so a double submit cannot create it twice."""
+    with transaction.atomic():
+        if not Customer.objects.select_for_update().filter(pk=draft.pk, status=Customer.STATUS_DRAFT).exists():
+            raise ValidationError("This draft was already created.")
+        return create_customer(draft, service, user, request=request,
+                               confirm_duplicate=bool(draft.draft_data.get("confirm_duplicate")))
+
+
 def state(customer, service):
     """Audit view of a customer and its service (the password key is masked by audit())."""
     return {
@@ -70,6 +87,8 @@ def state(customer, service):
         "mac_binding": service.mac_binding,
         "static_ip": service.static_ip and str(service.static_ip),
         "nas": service.nas_id,
+        "cnic_front": customer.cnic_front.name,
+        "cnic_back": customer.cnic_back.name,
     }
 
 

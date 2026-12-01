@@ -1,22 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Archive Export{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">Archive Export</h1>
-<form method="post" class="row g-2 align-items-end mb-3">{% csrf_token %}
-  {% include "compliance/_fields.html" %}
-  <div class="col-12 col-md-auto"><button class="btn btn-primary">Create archive</button></div>
-</form>
-<div class="table-responsive">
-<table class="table table-sm small">
-  <thead><tr><th>Requested</th><th>By</th><th>Range</th><th>Status</th><th>Size</th><th></th></tr></thead>
-  <tbody>
-  {% for job in jobs %}
-  <tr><td>{{ job.created_at|date:"d-m-Y H:i" }}</td><td>{{ job.requested_by|default:"" }}</td><td>{{ job.date_from|date:"d-m-Y" }} to {{ job.date_to|date:"d-m-Y" }}</td>
-      <td>{{ job.get_status_display }}{% if job.error %} <span class="text-danger" title="{{ job.error }}">(error)</span>{% endif %}</td>
-      <td>{% if job.size_bytes %}{{ job.size_bytes|filesizeformat }}{% endif %}</td>
-      <td>{% if job.status == "done" and job.path %}<a href="{% url 'compliance:archive_download' job.pk %}">Download</a>{% endif %}</td></tr>
-  {% empty %}<tr><td colspan="6">No archives yet.</td></tr>{% endfor %}
-  </tbody>
-</table>
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-archive"></i> Archive Export</h1>
+    <p class="page-sub">One .tar.zst with flows, sessions, customer register and integrity manifest for a date range</p>
+  </div>
 </div>
+<form method="post" class="filter-bar">{% csrf_token %}
+  <div class="row g-2 align-items-end">
+    {% include "compliance/_fields.html" %}
+    <div class="col-12 col-md-auto"><button class="btn btn-primary"><i class="bi bi-plus-lg"></i> Create archive</button></div>
+  </div>
+</form>
+{% if jobs %}
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile small">
+    <thead><tr><th>Requested</th><th>By</th><th>Range</th><th>Status</th><th>Size</th><th>File</th></tr></thead>
+    <tbody>
+    {% for job in jobs %}
+    <tr>
+      <td data-label="Requested">{{ job.created_at|date:"d-m-Y H:i" }}</td>
+      <td data-label="By">{{ job.requested_by|default:"" }}</td>
+      <td data-label="Range">{{ job.date_from|date:"d-m-Y" }} to {{ job.date_to|date:"d-m-Y" }}</td>
+      <td data-label="Status">{{ job.get_status_display }}{% if job.error %} <span class="text-danger" title="{{ job.error }}">(error)</span>{% endif %}</td>
+      <td data-label="Size">{% if job.size_bytes %}{{ job.size_bytes|filesizeformat }}{% endif %}</td>
+      <td data-label="File">{% if job.status == "done" and job.path %}<a class="btn btn-sm btn-outline-secondary" href="{% url 'compliance:archive_download' job.pk %}"><i class="bi bi-download"></i> Download</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><i class="bi bi-inbox"></i><p>No archives yet.</p></div>
+{% endif %}
 {% endblock %}

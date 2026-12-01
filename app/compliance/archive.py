@@ -13,11 +13,12 @@ from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
-from customers.models import ANNEX_B_COLUMNS, Customer, CustomerVersion
+from customers.models import ANNEX_B_COLUMNS, CustomerVersion
 from radius.models import RadAcct
 
 from .annexa import NFDUMP_FORMAT, PKT
 from .exports import write_csv, write_radacct_csv
+from .forms import registered_customers
 from .integrity import manifest_path
 
 README = """icpanel compliance archive {date_from} to {date_to}
@@ -97,7 +98,7 @@ def build_archive(job):
         ).order_by("radacctid")
         _add_text(tar, "radacct.csv", lambda fh: write_radacct_csv(fh, sessions))
         register = ([c.annex_b_snapshot()[k] for k, _ in ANNEX_B_COLUMNS]
-                    for c in Customer.objects.select_related("area", "city").iterator())
+                    for c in registered_customers().select_related("area", "city").iterator())
         _add_text(tar, "customers-annex-b.csv",
                   lambda fh: write_csv(fh, [label for _, label in ANNEX_B_COLUMNS], register))
         versions = list(CustomerVersion.objects.values(

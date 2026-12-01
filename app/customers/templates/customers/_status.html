@@ -1,1 +1,1 @@
-{% if status == 'active' %}<span class="badge text-bg-success">Active</span>{% elif status == 'suspended' %}<span class="badge text-bg-warning">Suspended</span>{% elif status == 'expired' %}<span class="badge text-bg-danger">Expired</span>{% else %}<span class="badge text-bg-secondary">Not active</span>{% endif %}
+<span class="badge-status status-{{ status }}">{% if status == 'disabled' %}Not active{% else %}{{ status|capfirst }}{% endif %}</span>

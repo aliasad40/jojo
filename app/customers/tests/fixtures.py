@@ -76,7 +76,7 @@ def nas(db):
 def make_customer(site, city, area, package, nas, make_user):
     def make(cnic="35202-1234567-1", user=None, confirm=False, city_=None, area_=None, **service_kw):
         c = Customer(
-            name="Ali Khan", mobile="0300-1234567", cnic=cnic, address="House 1", area=area_ or area,
+            name="Ali Khan", mobile="03001234567", cnic=cnic, address="House 1", area=area_ or area,
             city=city_ or city, latitude=Decimal("31.418100"), longitude=Decimal("73.079100"),
         )
         s = Service(package=package, nas=nas, pppoe_password="Abc23456", **service_kw)

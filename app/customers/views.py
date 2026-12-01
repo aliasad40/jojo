@@ -1,3 +1,4 @@
+import os
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
@@ -5,98 +6,286 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.urls import reverse
+from django.views.decorators.http import require_GET, require_POST
 
 from billing.models import Payment
 from core.audit import audit
 from core.roles import ADMIN, COMPLIANCE, OPERATOR, has_role, role_required
-from customers.forms import CustomerForm, PackageForm, ServiceForm
-from customers.models import Customer, Package, Service
-from customers.services import create_customer, generate_password, same_cnic, state, update_customer
+from customers.forms import AddressForm, BasicForm, CustomerForm, KycForm, PackageForm, ServiceForm
+from customers.models import Area, City, Customer, Package, Service
+from customers.services import create_from_draft, generate_password, same_cnic, state, update_customer
+from customers.validators import validate_cnic
 from radius.models import RadAcct
 from radius.services import change_rate, disconnect, sync_service
 
 TAB_LIMIT = 100
+KYC_FIELDS = ("cnic_front", "cnic_back")
+KYC_TYPES = {".jpg": "image/jpeg", ".png": "image/png", ".pdf": "application/pdf"}
+LIST_STATUSES = {"active": "Active", "closed": "Closed"}
 
 
 @role_required(OPERATOR, COMPLIANCE)
 def customer_list(request):
+    """Registered customers by default; drafts only on the Incomplete tab (status=draft)."""
     q = request.GET.get("q", "").strip()
-    customers = Customer.objects.select_related("city", "area", "service", "service__package")
+    status = request.GET.get("status", "")
+    city = request.GET.get("city", "")
+    drafts = status == Customer.STATUS_DRAFT
+    if drafts:
+        customers = Customer.objects.filter(status=Customer.STATUS_DRAFT).select_related("city", "created_by")
+        customers = customers.order_by("-pk")
+    else:
+        customers = Customer.registered.select_related("city", "area", "service", "service__package")
+        if status in LIST_STATUSES:
+            customers = customers.filter(status=status)
+    if city.isdigit():
+        customers = customers.filter(city_id=city)
     if q:
+        try:
+            cnic = validate_cnic(q)  # 13 digits typed without dashes still find the stored CNIC
+        except ValidationError:
+            cnic = q
         customers = customers.filter(
             Q(customer_id__icontains=q)
             | Q(name__icontains=q)
-            | Q(cnic__icontains=q)
-            | Q(mobile__icontains=q)
+            | Q(cnic__icontains=cnic)
+            | Q(mobile__icontains=q.replace("-", "").replace(" ", ""))
             | Q(service__pppoe_username__icontains=q)
         )
     page = Paginator(customers, 25).get_page(request.GET.get("page"))
-    return render(request, "customers/list.html", {"page": page, "q": q, "can_edit": has_role(request.user, OPERATOR)})
+    if q and not has_role(request.user, OPERATOR) and not request.GET.get("page"):
+        # Compliance staff answer PTA/LEA requests: their look-ups are audited like Annex-A searches.
+        audit(request, "compliance.customer_search", after={"q": q, "rows": page.paginator.count})
+    params = request.GET.copy()
+    params.pop("page", None)
+    ctx = {
+        "page": page, "q": q, "status": status, "city": city, "drafts": drafts,
+        "cities": City.objects.all(), "statuses": LIST_STATUSES, "query": params.urlencode(),
+        "total": Customer.registered.count(),
+        "draft_count": Customer.objects.filter(status=Customer.STATUS_DRAFT).count(),
+        "can_edit": has_role(request.user, OPERATOR),
+    }
+    return render(request, "customers/list.html", ctx)
 
 
-def _duplicates(cform):
-    """Customers sharing the submitted CNIC, listed when the duplicate check refused it."""
-    if not cform.is_bound or "cnic" not in cform.errors:
-        return []
-    return list(same_cnic(cform.data.get(cform.add_prefix("cnic"), ""), cform.instance.pk))
+@require_GET
+@role_required(OPERATOR)
+def area_options(request):
+    """htmx: <option>s of the chosen city's areas (wizard step 2 and edit form)."""
+    city = request.GET.get("city") or request.GET.get("c-city") or ""
+    areas = Area.objects.filter(city_id=city) if city.isdigit() else Area.objects.none()
+    return render(request, "customers/_area_options.html", {"areas": areas})
 
 
-def _save_form(cform, sform, save):
-    """Validate both forms and run `save`; service-level ValidationErrors land on the customer form."""
-    valid = cform.is_valid() & sform.is_valid()  # bitwise: validate both forms to show every error
-    if not valid:
-        return None
+@role_required(OPERATOR, COMPLIANCE)
+def kyc_file(request, pk, side):
+    """CNIC picture, private: stored outside /media/branding/ and served only here. Every view is audited."""
+    if side not in ("front", "back"):
+        raise Http404
+    customer = get_object_or_404(Customer, pk=pk)
+    stored = getattr(customer, f"cnic_{side}")
+    if not stored:
+        raise Http404
+    ext = os.path.splitext(stored.name)[1].lower()
     try:
-        return save(
-            cform.save(commit=False),
-            sform.save(commit=False),
-            confirm_duplicate=cform.cleaned_data["confirm_second_connection"],
-        )
-    except ValidationError as exc:
-        cform.add_error(None, exc)
-        return None
+        handle = stored.storage.open(stored.name, "rb")
+    except FileNotFoundError:
+        raise Http404 from None
+    audit(request, "customer.kyc_view", obj=customer, after={"side": side})
+    # Pictures open inline; a PDF is only checked by its header, so it is downloaded, never rendered in the panel.
+    response = FileResponse(handle, content_type=KYC_TYPES.get(ext, "application/octet-stream"),
+                            as_attachment=ext == ".pdf", filename=f"cnic-{side}-{customer.pk}{ext}")
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _drop_replaced(customer, old):
+    """Delete KYC files that a new upload replaced, so no orphaned CNIC copies stay on disk."""
+    for name, path in old.items():
+        if path and getattr(customer, name).name != path:
+            getattr(customer, name).storage.delete(path)
+
+
+# ---- New-customer wizard. Every step saves the draft; the ID is assigned only on Create. ----
+
+STEPS = ["Basic", "Address", "KYC and service", "Review"]
+
+
+def _resume_step(draft):
+    """First step that still needs input (steps cannot be skipped)."""
+    if draft.pk is None:
+        return 1
+    if draft.city_id is None:
+        return 2
+    if not draft.draft_data.get("service") or not (draft.cnic_front and draft.cnic_back):
+        return 3
+    return 4
+
+
+def _wizard(request, draft, step, ctx):
+    ctx.update({
+        "draft": draft, "step": step, "steps": STEPS, "reached": _resume_step(draft),
+        "progress": step * 100 // len(STEPS), "step_template": f"customers/wizard_step{step}.html",
+    })
+    return render(request, "customers/wizard.html", ctx)
+
+
+def _next(request, draft, step):
+    audit(request, "customer.draft_save", obj=draft, after={"step": step, "draft": draft.reference})
+    return redirect("customers:draft_step", pk=draft.pk, step=step + 1)
+
+
+def _step_basic(request, draft):
+    form = BasicForm(request.POST or None, instance=draft,
+                     initial={"confirm_second_connection": draft.draft_data.get("confirm_duplicate", False)})
+    valid = request.method == "POST" and form.is_valid()
+    cnic = getattr(form, "cleaned_data", {}).get("cnic")
+    duplicates = list(same_cnic(cnic, draft.pk)) if cnic else []
+    if valid:
+        confirmed = form.cleaned_data["confirm_second_connection"]
+        if duplicates and not confirmed:
+            others = ", ".join(d.customer_id for d in duplicates)
+            form.add_error("cnic", f"CNIC already used by {others}. Confirm 'Same person, second connection'.")
+        else:
+            draft = form.save(commit=False)
+            draft.status = Customer.STATUS_DRAFT
+            draft.created_by = draft.created_by or request.user
+            draft.draft_data = {**draft.draft_data, "confirm_duplicate": bool(duplicates and confirmed)}
+            draft.save()
+            return _next(request, draft, 1)
+    return _wizard(request, draft, 1, {"form": form, "duplicates": duplicates})
+
+
+def _step_address(request, draft):
+    form = AddressForm(request.POST or None, instance=draft)
+    if request.method == "POST" and form.is_valid():
+        return _next(request, form.save(), 2)
+    return _wizard(request, draft, 2, {"form": form})
+
+
+def _step_service(request, draft):
+    saved = draft.draft_data.get("service")
+    sform = ServiceForm(request.POST or None, initial=saved or {"pppoe_password": generate_password()})
+    old = {name: getattr(draft, name).name for name in KYC_FIELDS}
+    kform = KycForm(request.POST or None, request.FILES or None, instance=draft)
+    if request.method == "POST" and sform.is_valid() & kform.is_valid():  # bitwise: show every error
+        draft = kform.save(commit=False)
+        draft.draft_data = {**draft.draft_data, "service": sform.draft_data()}
+        draft.save()
+        _drop_replaced(draft, old)
+        return _next(request, draft, 3)
+    return _wizard(request, draft, 3, {"sform": sform, "kform": kform})
+
+
+def _step_review(request, draft):
+    # Re-validated on every visit: the package, router or static IP may have changed since step 3.
+    sform = ServiceForm(data=draft.draft_data["service"])
+    errors = [] if sform.is_valid() else [f"{sform[f].label}: {' '.join(e)}" for f, e in sform.errors.items()]
+    if request.method == "POST" and not errors:
+        activate = request.POST.get("action") == "activate"
+        try:
+            if activate:  # check the amounts before anything is created
+                _amount(request.POST.get("installation_fee"))
+                _amount(request.POST.get("security_deposit"))
+            customer = create_from_draft(draft, sform.save(commit=False), request.user, request=request)
+        except ValidationError as exc:
+            errors = exc.messages
+        else:
+            service = customer.service
+            messages.success(request, f"Customer {customer.customer_id} created ({service.pppoe_username}).")
+            if activate:
+                try:
+                    level, text = _activate(request, service)
+                except ValidationError as exc:
+                    messages.error(request, "Not activated: " + " ".join(exc.messages))
+                else:
+                    messages.add_message(request, level, text)
+            return redirect("customers:profile", pk=customer.pk)
+    service = getattr(sform, "cleaned_data", {}) if not sform.errors else {}
+    return _wizard(request, draft, 4, {"errors": errors, "service": service})
+
+
+WIZARD_STEPS = {1: _step_basic, 2: _step_address, 3: _step_service, 4: _step_review}
 
 
 @role_required(OPERATOR)
 def customer_create(request):
-    cform = CustomerForm(request.POST or None, prefix="c")
-    sform = ServiceForm(request.POST or None, prefix="s", initial={"pppoe_password": generate_password()})
-    if request.method == "POST":
-        customer = _save_form(
-            cform, sform, lambda c, s, **kw: create_customer(c, s, request.user, request=request, **kw)
-        )
-        if customer:
-            messages.success(request, f"Customer {customer.customer_id} created ({customer.service.pppoe_username}).")
-            return redirect("customers:profile", pk=customer.pk)
-    ctx = {"cform": cform, "sform": sform, "duplicates": _duplicates(cform), "title": "Add customer"}
-    return render(request, "customers/form.html", ctx)
+    """Step 1 of a new customer; the draft row is created when step 1 is saved."""
+    return _step_basic(request, Customer(status=Customer.STATUS_DRAFT))
+
+
+@role_required(OPERATOR)
+def draft_step(request, pk, step):
+    customer = get_object_or_404(Customer, pk=pk)
+    if not customer.is_draft:
+        return redirect("customers:profile", pk=pk)
+    if step not in WIZARD_STEPS:
+        raise Http404
+    reached = _resume_step(customer)
+    if step > reached:
+        return redirect("customers:draft_step", pk=pk, step=reached)
+    return WIZARD_STEPS[step](request, customer)
+
+
+@role_required(OPERATOR)
+def draft_resume(request, pk):
+    customer = get_object_or_404(Customer, pk=pk)
+    if not customer.is_draft:
+        return redirect("customers:profile", pk=pk)
+    return redirect("customers:draft_step", pk=pk, step=_resume_step(customer))
+
+
+@require_POST
+@role_required(OPERATOR)
+def draft_discard(request, pk):
+    """Delete an unfinished draft and its CNIC pictures (no Customer ID was given, so no counter gap)."""
+    customer = get_object_or_404(Customer, pk=pk, status=Customer.STATUS_DRAFT)
+    files = [getattr(customer, f) for f in KYC_FIELDS if getattr(customer, f)]
+    reference = customer.reference
+    with transaction.atomic():
+        audit(request, "customer.draft_discard", obj=customer, before={"name": customer.name, "cnic": customer.cnic})
+        customer.delete()
+        transaction.on_commit(lambda: [f.storage.delete(f.name) for f in files])
+    messages.success(request, f"{reference} discarded.")
+    return redirect(f"{reverse('customers:list')}?status=draft")
 
 
 @role_required(OPERATOR)
 def customer_edit(request, pk):
     customer = get_object_or_404(Customer.objects.select_related("service"), pk=pk)
+    if customer.is_draft:
+        return redirect("customers:draft_resume", pk=pk)
     service = customer.service
     before = state(customer, service)
+    old = {name: getattr(customer, name).name for name in KYC_FIELDS}
     cform = CustomerForm(request.POST or None, instance=customer, prefix="c")
     sform = ServiceForm(request.POST or None, instance=service, prefix="s", editing=True)
-    if request.method == "POST":
-        saved = _save_form(
-            cform, sform,
-            lambda c, s, **kw: update_customer(c, s, request.user, before, request=request, **kw),
-        )
-        if saved:
+    kform = KycForm(request.POST or None, request.FILES or None, instance=customer, prefix="k", required=False)
+    if request.method == "POST" and cform.is_valid() & sform.is_valid() & kform.is_valid():
+        try:
+            update_customer(cform.save(commit=False), sform.save(commit=False), request.user, before,
+                            request=request, confirm_duplicate=cform.cleaned_data["confirm_second_connection"])
+        except ValidationError as exc:
+            cform.add_error(None, exc)
+        else:
+            _drop_replaced(customer, old)
             messages.success(request, f"Customer {customer.customer_id} saved.")
             return redirect("customers:profile", pk=customer.pk)
-    ctx = {"cform": cform, "sform": sform, "duplicates": _duplicates(cform), "title": f"Edit {customer.customer_id}"}
+    cnic = getattr(cform, "cleaned_data", {}).get("cnic")
+    duplicates = list(same_cnic(cnic, customer.pk)) if cnic and "cnic" in cform.errors else []
+    ctx = {"cform": cform, "sform": sform, "kform": kform, "duplicates": duplicates, "customer": customer}
     return render(request, "customers/form.html", ctx)
 
 
 @role_required(OPERATOR, COMPLIANCE)
 def customer_profile(request, pk):
     customer = get_object_or_404(Customer.objects.select_related("city", "area"), pk=pk)
+    if customer.is_draft:
+        return redirect("customers:draft_resume", pk=pk)
     service = Service.objects.select_related("package", "nas").get(customer=customer)
     ctx = {
         "customer": customer,

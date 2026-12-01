@@ -192,7 +192,18 @@ def _touch(path, age_hours):
     os.utime(path, (t, t))
 
 
+def test_backup_alerts_off_by_default(site, settings, tmp_path):
+    settings.ICPANEL_BACKUP_DIR = tmp_path / "none"
+    assert site.backup_alerts is False
+    rules.check_backup(site)
+    site.offsite_target = "backup@host:/srv"
+    with mock.patch.object(rules, "OFFSITE_STAMP", tmp_path / "missing.stamp"):
+        rules.check_offsite(site)
+    assert not is_open("backup_stale") and not is_open("offsite_stale")
+
+
 def test_backup_and_offsite_stale(site, settings, tmp_path):
+    site.backup_alerts = True
     settings.ICPANEL_BACKUP_DIR = tmp_path / "backups"
     rules.check_backup(site)
     assert is_open("backup_stale")

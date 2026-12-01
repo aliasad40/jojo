@@ -1,0 +1,60 @@
+{% for error in errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+<div class="row g-3">
+  <div class="col-12 col-lg-6">
+    <div class="panel-card h-100">
+      <div class="panel-card-head">Basic <a class="btn btn-link btn-sm p-0" href="{% url 'customers:draft_step' draft.pk 1 %}">Edit</a></div>
+      <div class="panel-card-body">
+        <dl class="kv">
+          <dt>Name</dt><dd>{{ draft.name }}</dd>
+          <dt>Mobile</dt><dd>{{ draft.mobile }}</dd>
+          <dt>Alternate contact</dt><dd>{{ draft.alt_contact|default:"-" }}</dd>
+          <dt>Email</dt><dd>{{ draft.email|default:"-" }}</dd>
+          <dt>CNIC</dt><dd>{{ draft.cnic }}{% if draft.draft_data.confirm_duplicate %} <span class="badge-status status-warning">Second connection</span>{% endif %}</dd>
+          <dt>Type</dt><dd>{{ draft.type }}</dd>
+          <dt>NTN</dt><dd>{{ draft.ntn }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="panel-card h-100">
+      <div class="panel-card-head">Address <a class="btn btn-link btn-sm p-0" href="{% url 'customers:draft_step' draft.pk 2 %}">Edit</a></div>
+      <div class="panel-card-body">
+        <dl class="kv">
+          <dt>City</dt><dd>{{ draft.city.name }}</dd>
+          <dt>Area</dt><dd>{{ draft.area }}</dd>
+          <dt>Address</dt><dd>{{ draft.address|linebreaksbr }}</dd>
+          <dt>Location</dt><dd>{{ draft.latitude }}, {{ draft.longitude }} <a href="{{ draft.maps_url }}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a></dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="panel-card h-100">
+      <div class="panel-card-head">KYC and service <a class="btn btn-link btn-sm p-0" href="{% url 'customers:draft_step' draft.pk 3 %}">Edit</a></div>
+      <div class="panel-card-body">
+        <dl class="kv">
+          <dt>CNIC pictures</dt><dd>{% include "customers/_kyc_links.html" with customer=draft %}</dd>
+          <dt>Package</dt><dd>{{ service.package|default:"-" }}</dd>
+          <dt>Router</dt><dd>{{ service.nas|default:"-" }}</dd>
+          <dt>PPPoE username</dt><dd class="text-muted">Given on Create</dd>
+          <dt>PPPoE password</dt><dd><code>{{ service.pppoe_password }}</code></dd>
+          <dt>MAC binding</dt><dd>{{ service.mac_binding|default:"-" }}</dd>
+          <dt>Static IP</dt><dd>{{ service.static_ip|default:"-" }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-6">
+    <div class="panel-card h-100">
+      <div class="panel-card-head">Activation (optional)</div>
+      <div class="panel-card-body">
+        <div class="row g-3">
+          <div class="col-12 col-md-6"><label class="form-label" for="inst">Installation fee (Rs)</label><input class="form-control" id="inst" name="installation_fee" type="number" min="0" step="0.01" value="{{ request.POST.installation_fee }}"></div>
+          <div class="col-12 col-md-6"><label class="form-label" for="dep">Security deposit (Rs)</label><input class="form-control" id="dep" name="security_deposit" type="number" min="0" step="0.01" value="{{ request.POST.security_deposit }}"></div>
+        </div>
+        <p class="form-text mb-0 mt-2">Used by "Create and activate": the activation invoice gets the package plus these amounts. "Create" alone leaves the service not active; activate later from the profile.</p>
+      </div>
+    </div>
+  </div>
+</div>

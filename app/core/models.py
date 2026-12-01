@@ -40,7 +40,10 @@ class SiteSettings(models.Model):
     company_name = models.CharField(max_length=120, default="My ISP")
     short_code = models.CharField(max_length=6, default="isp")
     logo = models.ImageField(upload_to="branding/", blank=True)
-    ntn = models.CharField("NTN", max_length=20, blank=True)
+    login_background = models.ImageField(
+        upload_to="branding/", blank=True, help_text="Picture behind the login box (JPEG/PNG, up to 3 MB)"
+    )
+    ntn =models.CharField("NTN", max_length=20, blank=True)
     strn = models.CharField("STRN", max_length=30, blank=True)
     prov_tax_authority = models.CharField(max_length=5, choices=TAX_AUTHORITIES, default="PRA")
     prov_tax_reg_no = models.CharField("Provincial tax registration no.", max_length=40, blank=True)
@@ -65,6 +68,10 @@ class SiteSettings(models.Model):
     smtp_tls = models.BooleanField(default=True)
     alert_email_to = models.EmailField(blank=True)
     alert_rules = models.JSONField(default=default_alert_rules)
+    backup_alerts = models.BooleanField(
+        default=False,
+        help_text="Alert when the nightly backup or off-site copy is missing (backups still run when off)",
+    )
 
     offsite_target = models.CharField(
         max_length=200, blank=True, help_text="user@host:/path for nightly rsync over SSH; empty = off"

@@ -1,9 +1,9 @@
 import gzip
 import json
+import os
 import tarfile
 from datetime import datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from compliance import annexa
-from compliance.annexa import ANNEX_A_COLUMNS, NOT_AVAILABLE, NOT_FOUND, PKT, Criteria, Flow
+from compliance.annexa import ANNEX_A_COLUMNS, NOT_AVAILABLE, NOT_FOUND, PKT, Filters, Flow
 from compliance.integrity import manifest_path, verify
 from compliance.models import ArchiveJob, PortAppMap
 from compliance.seed import seed_port_map
@@ -96,7 +96,7 @@ def test_syslog_search_shows_not_available_end(dirs):
     log.mkdir()
     with gzip.open(log / "2026-11-30.log.gz", "wt") as fh:
         fh.write(V7_TCP + "\n" + V6_UDP + "\nunrelated line\n")
-    rows, truncated = annexa.search("public_ip", "203.0.113.5", T0, T0 + timedelta(hours=1), port=40001)
+    rows, truncated = annexa.search(Filters(public_ip="203.0.113.5", public_port=40001), T0, T0 + timedelta(hours=1))
     assert not truncated and len(rows) == 1
     assert rows[0][8] == NOT_AVAILABLE and rows[0][9] == "FSD-0001 / xyz.fsd.0001"
 
@@ -164,34 +164,52 @@ def test_not_found_and_protocol_app():
     assert all(r[9:] == [NOT_FOUND] * 4 for r in rows)
 
 
-@pytest.mark.parametrize("args", [
-    ("public", "203.0.113.5 or any"),
-    ("public", "203.0.113.5; rm -rf /"),
-    ("dest", ""),
-    ("public", "203.0.113.5", "80"),
-    ("public", "203.0.113.5", 70000),
-    ("public", "203.0.113.5", True),
-    ("private", "100.64.0.10", 80),
-    ("bogus", "1.1.1.1"),
+@pytest.mark.parametrize("kwargs", [
+    {"public_ip": "203.0.113.5 or any"},
+    {"public_ip": "203.0.113.5; rm -rf /"},
+    {"dest_ip": 5},
+    {"public_port": "80"},
+    {"public_port": 70000},
+    {"public_port": True},
+    {"private_port": 0},
+    {"proto": "ICMP"},
+    {"apps": {("icmp", 1)}},
+    {"unattributed": "yes"},
 ])
-def test_criteria_rejects_bad_input(args):
+def test_filters_reject_bad_input(kwargs):
     with pytest.raises(ValueError):
-        Criteria(*args)
+        Filters(**kwargs)
 
 
 def test_nfdump_filters_and_argv_type_check():
-    assert Criteria("private", "100.64.0.10").nfdump_filter() == "src ip 100.64.0.10"
-    assert Criteria("dest", "1.1.1.1").nfdump_filter() == "dst ip 1.1.1.1"
-    assert Criteria("public", "203.0.113.5", 40001).nfdump_filter() == (
+    assert Filters().nfdump_filter() == "any"
+    assert Filters(private_ip="100.64.0.10").nfdump_filter() == "src ip 100.64.0.10"
+    assert Filters(dest_ip="1.1.1.1").nfdump_filter() == "dst ip 1.1.1.1"
+    assert Filters(public_ip="203.0.113.5", public_port=40001).nfdump_filter() == (
         "((src ip 203.0.113.5 and src port 40001) or (src xip 203.0.113.5 and src xport 40001))")
+    assert Filters(public_port=40001).nfdump_filter() == "((src port 40001) or (src xport 40001))"
+    assert Filters(proto="TCP", private_ip="100.64.0.10", private_port=5000, dest_port=443,
+                   apps={("udp", 443), ("tcp", 443)}).nfdump_filter() == (
+        "proto tcp and src ip 100.64.0.10 and src port 5000 and dst port 443 and "
+        "((proto tcp and dst port 443) or (proto udp and dst port 443))")
     with pytest.raises(TypeError):
         annexa.nfdump_argv("/x", T0, T0, "src ip 1.1.1.1 or any", 10)
 
 
+def flow_file(dirs, router, day, name, closed):
+    """An nfcapd file whose mtime (close time) is `closed`."""
+    path = dirs / "flow" / router / f"{day:%Y/%m/%d}" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x")
+    os.utime(path, (closed.timestamp(), closed.timestamp()))
+    return path
+
+
 @pytest.mark.django_db
-def test_search_runs_nfdump_with_argv_list(dirs, monkeypatch):
+def test_search_runs_nfdump_per_file_with_argv_list(dirs, monkeypatch):
     nas = make_nas()
-    (dirs / "flow" / nas.ip / "2026/11/30").mkdir(parents=True)
+    inside = flow_file(dirs, nas.ip, T0.date(), "nfcapd.202611301030", T0 + timedelta(minutes=35))
+    flow_file(dirs, nas.ip, T0.date(), "nfcapd.202611300000", T0 - timedelta(hours=10))  # closed before the window
     calls = []
 
     def fake_run(argv, **kwargs):
@@ -201,18 +219,18 @@ def test_search_runs_nfdump_with_argv_list(dirs, monkeypatch):
             "142.250.1.1, 443\n"))
 
     monkeypatch.setattr(annexa.subprocess, "run", fake_run)
-    rows, _ = annexa.search("private_ip", "100.64.0.10", T0, T0 + timedelta(hours=2))
+    rows, _ = annexa.search(Filters(private_ip="100.64.0.10"), T0, T0 + timedelta(hours=2))
     assert len(calls) == 1 and len(rows) == 1
     argv, kwargs = calls[0]
-    assert argv[:2] == ["nfdump", "-R"] and Path(argv[2]).parts[-3:] == ("2026", "11", "30")
+    assert argv[:3] == ["nfdump", "-r", str(inside)]
     assert argv[argv.index("-t") + 1] == "2026/11/30.10:00:00-2026/11/30.12:00:00"
     assert argv[-1] == "src ip 100.64.0.10" and argv[argv.index("-o") + 1] == annexa.NFDUMP_FORMAT
-    assert kwargs["timeout"] and kwargs["env"]["TZ"] == "Asia/Karachi"
+    assert 0 < kwargs["timeout"] <= annexa.NFDUMP_TIMEOUT and kwargs["env"]["TZ"] == "Asia/Karachi"
     with pytest.raises(ValueError):
-        annexa.search("private_ip", "100.64.0.10 or any", T0, T0 + timedelta(hours=1))
-    assert len(calls) == 1
+        Filters(private_ip="100.64.0.10 or any")
     with pytest.raises(annexa.ComplianceError):
-        annexa.search("private_ip", "100.64.0.10", T0, T0 + timedelta(hours=25))
+        annexa.search(Filters(), T0, T0 + timedelta(hours=25))
+    assert len(calls) == 1
 
 
 def test_split_flow_merge():
@@ -327,27 +345,28 @@ def test_search_export_is_audited(admin_client, dirs):
     log = dirs / "syslog" / nas.ip
     log.mkdir()
     (log / "2026-11-30.log").write_text(V7_TCP + "\n")
+    window = {"window": "custom", "start": "2026-11-30T09:00", "end": "2026-11-30T11:00"}
     response = admin_client.post(reverse("compliance:connection_logs"), {
-        "kind": "cnic", "value": "35202-1234567-1", "start": "2026-11-30T09:00", "end": "2026-11-30T11:00",
-        "export": "csv"})
+        **window, "cnic": "35202-1234567-1", "export": "csv"})
     assert response.status_code == 200
     response = admin_client.post(reverse("compliance:connection_logs"), {
-        "kind": "public_ip", "value": "203.0.113.5", "start": "2026-11-30T09:00", "end": "2026-11-30T11:00",
-        "export": "csv"})
+        **window, "public_ip": "203.0.113.5", "export": "csv"})
     body = response.content.decode("utf-8-sig").splitlines()
     assert body[0] == ",".join(ANNEX_A_COLUMNS) and len(body) == 2
     rows = list(AuditLog.objects.filter(action="compliance.annex_a_export").order_by("at", "pk"))
     assert [r.after["rows"] for r in rows] == [0, 1]
-    assert rows[1].after["value"] == "203.0.113.5" and rows[1].after["format"] == "csv"
+    assert rows[0].after["cnic"] == "35202-1234567-1"
+    assert rows[1].after["public_ip"] == "203.0.113.5" and rows[1].after["format"] == "csv"
 
 
 @pytest.mark.django_db
 def test_search_screen_and_bad_window(admin_client, dirs):
     response = admin_client.post(reverse("compliance:connection_logs"), {
-        "kind": "private_ip", "value": "100.64.0.10", "start": "2026-11-30T09:00", "end": "2026-12-01T10:00"})
-    assert response.status_code == 200 and not AuditLog.objects.filter(action__startswith="compliance.").exists()
+        "window": "custom", "private_ip": "100.64.0.10", "start": "2026-11-30T09:00", "end": "2026-12-01T10:00"})
+    assert response.status_code == 200 and response.context["form"].errors
+    assert not AuditLog.objects.filter(action__startswith="compliance.").exists()
     response = admin_client.post(reverse("compliance:connection_logs"), {
-        "kind": "private_ip", "value": "100.64.0.10", "start": "2026-11-30T09:00", "end": "2026-11-30T10:00"})
+        "window": "custom", "private_ip": "100.64.0.10", "start": "2026-11-30T09:00", "end": "2026-11-30T10:00"})
     assert response.status_code == 200
     assert AuditLog.objects.get(action="compliance.annex_a_search").after["rows"] == 0
 
@@ -406,3 +425,208 @@ def test_parse_real_forward_chain_line_v7():
     assert (flow.proto, flow.src, flow.sport, flow.pub, flow.pport, flow.dst, flow.dport) == (
         "UDP", "10.31.16.65", 55963, "103.73.100.109", 55963, "34.18.132.255", 15055)
     assert flow.start.utcoffset().total_seconds() == 5 * 3600 and flow.end is None
+
+
+# ---------------------------------------------------------------- latest view, filters, sort, exports
+
+
+def nat_line(at, proto, src, sport, dst, dport, pub, pport):
+    """A forward-chain icnat line as rsyslog writes it (receive time prefix)."""
+    return (f"{at.isoformat()} 192.168.88.1 firewall,info icnat forward: in:<pppoe-x> out:ether1, "
+            f"connection-state:new,snat proto {proto}, {src}:{sport}->{dst}:{dport}, "
+            f"NAT ({src}:{sport}->{pub}:{pport})->{dst}:{dport}, len 60")
+
+
+def write_log(dirs, nas_ip, day, lines):
+    path = dirs / "syslog" / nas_ip / f"{day}.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(line + "\n" for line in lines))
+    return path
+
+
+@pytest.fixture
+def three_flows(dirs):
+    """Syslog router, user 1 owns 100.64.0.10; 100.64.0.20 has no session. Dest ports identify the flows."""
+    nas = make_nas(source="syslog")
+    make_customer(1, nas)
+    make_session("xyz.fsd.0001", nas.ip, "100.64.0.10", T0 - timedelta(hours=1))
+    seed_port_map()
+    write_log(dirs, nas.ip, T0.date(), [
+        nat_line(T0 + timedelta(seconds=5), "TCP", "100.64.0.10", 51234, "142.250.1.1", 443, "203.0.113.5", 40001),
+        "2026-11-30T10:00:06+05:00 192.168.88.1 system,info user admin logged in",
+        nat_line(T0 + timedelta(seconds=7), "UDP", "100.64.0.10", 5353, "8.8.8.8", 53, "203.0.113.5", 40002),
+        nat_line(T0 + timedelta(seconds=9), "TCP", "100.64.0.20", 6000, "1.1.1.1", 80, "203.0.113.6", 40003),
+    ])
+    return nas
+
+
+def dports(rows):
+    return [r[5] for r in rows]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("filters, identity, expected", [
+    ({}, None, [80, 53, 443]),
+    ({"proto": "UDP"}, None, [53]),
+    ({"private_ip": "100.64.0.20"}, None, [80]),
+    ({"private_port": 5353}, None, [53]),
+    ({"public_ip": "203.0.113.6"}, None, [80]),
+    ({"public_port": 40001}, None, [443]),
+    ({"dest_ip": "8.8.8.8"}, None, [53]),
+    ({"dest_port": 80}, None, [80]),
+    ({"apps": {("tcp", 443)}}, None, [443]),
+    ({"unattributed": True}, None, [80]),
+    ({}, {"username": "xyz.fsd.0001"}, [53, 443]),
+    ({}, {"customer_id": "FSD-0001"}, [53, 443]),
+    ({}, {"cnic": "3520212345671"}, [53, 443]),
+    ({"proto": "TCP"}, {"cnic": "35202-1234567-1"}, [443]),          # combined: identity AND protocol
+    ({"proto": "TCP", "public_ip": "203.0.113.5", "dest_port": 443}, None, [443]),
+    ({"proto": "UDP", "dest_port": 80}, None, []),
+    ({"private_ip": "100.64.0.20"}, {"username": "xyz.fsd.0001"}, []),  # IP of another user
+    ({}, {"username": "xyz.fsd.0001", "customer_id": "FSD-0002"}, []),  # identities AND, no common user
+])
+def test_each_filter_narrows(three_flows, filters, identity, expected):
+    rows, truncated = annexa.search(Filters(**filters), T0, T0 + timedelta(hours=1), identity=identity)
+    assert dports(rows) == expected and not truncated
+
+
+@pytest.mark.django_db
+def test_sort_order_and_truncation(three_flows):
+    window = (T0, T0 + timedelta(hours=1))
+    assert dports(annexa.search(Filters(), *window, newest_first=False)[0]) == [443, 53, 80]
+    rows, truncated = annexa.search(Filters(), *window, limit=2)
+    assert dports(rows) == [80, 53] and truncated
+    rows, truncated = annexa.search(Filters(), *window, limit=2, newest_first=False)
+    assert dports(rows) == [443, 53] and truncated
+
+
+@pytest.mark.django_db
+def test_router_filter(dirs, three_flows):
+    other = make_nas("192.168.89.1", source="syslog")
+    write_log(dirs, other.ip, T0.date(), [
+        nat_line(T0 + timedelta(minutes=1), "TCP", "100.64.0.30", 7000, "9.9.9.9", 853, "203.0.113.7", 40004)])
+    window = (T0, T0 + timedelta(hours=1))
+    assert sorted(dports(annexa.search(Filters(), *window)[0])) == [53, 80, 443, 853]
+    assert dports(annexa.search(Filters(), *window, router=other.ip)[0]) == [853]
+    assert dports(annexa.search(Filters(), *window, router="10.9.9.9")[0]) == []
+
+
+@pytest.mark.django_db
+def test_reverse_lines_reads_backwards(tmp_path):
+    path = tmp_path / "x.log"
+    path.write_text("".join(f"line {i}\n" for i in range(5000)))
+    lines = list(annexa.reverse_lines(path, block=97))
+    assert lines[0] == "line 4999" and lines[-1] == "line 0" and len(lines) == 5000
+
+
+@pytest.mark.django_db
+def test_latest_view_by_default(admin_client, dirs, monkeypatch):
+    """GET with no input: last hour, all routers (syslog + IPFIX), newest first, latest files only."""
+    now = timezone.now()
+    today = timezone.localdate()
+    syslog_nas = make_nas("192.168.88.1", source="syslog")
+    ipfix_nas = make_nas("192.168.89.1", source="ipfix")
+    customer = make_customer(1, syslog_nas)
+    make_session("xyz.fsd.0001", syslog_nas.ip, "100.64.0.10", now - timedelta(hours=3))
+    write_log(dirs, syslog_nas.ip, today, [
+        nat_line(now - timedelta(hours=2), "TCP", "100.64.0.10", 1, "1.1.1.1", 81, "203.0.113.5", 40001),  # too old
+        nat_line(now - timedelta(minutes=50), "TCP", "100.64.0.10", 2, "1.1.1.1", 82, "203.0.113.5", 40002),
+        nat_line(now - timedelta(minutes=5), "TCP", "100.64.0.99", 3, "1.1.1.1", 83, "203.0.113.5", 40003),
+    ])
+    recent = flow_file(dirs, ipfix_nas.ip, today, "nfcapd.recent", now - timedelta(minutes=1))
+    flow_file(dirs, ipfix_nas.ip, today, "nfcapd.old", now - timedelta(hours=3))
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        t = timezone.localtime(now - timedelta(minutes=20), PKT).strftime("%Y-%m-%d %H:%M:%S.000")
+        return SimpleNamespace(returncode=0, stderr="", stdout=(
+            f"{t}, {t}, UDP, 100.64.0.50, 5000, 203.0.113.9, 41000, 8.8.8.8, 84\n"))
+
+    monkeypatch.setattr(annexa.subprocess, "run", fake_run)
+    response = admin_client.get(reverse("compliance:connection_logs"))
+    assert response.status_code == 200
+    assert [c[2] for c in calls] == [str(recent)] and calls[0][-1] == "any"
+    rows = response.context["rows"]
+    assert [dict(cells)["Dest Port"] for cells, _, _ in rows] == [83, 84, 82]  # newest first
+    assert [not_found for *_, not_found in rows] == [True, True, False]
+    assert rows[2][1] == customer.pk
+    html = response.content.decode()
+    assert reverse("customers:profile", args=[customer.pk]) in html and "table-warning" in html
+    assert 'data-label="Subscriber / User ID"' in html
+    entry = AuditLog.objects.get(action="compliance.annex_a_latest")
+    assert entry.after["rows"] == 3 and entry.after["window"] == "1h" and not entry.after["truncated"]
+    assert not AuditLog.objects.filter(action="compliance.annex_a_search").exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("data", [
+    {"private_ip": "100.64.0.300"},
+    {"public_ip": "203.0.113.5 or any"},
+    {"dest_port": "0"},
+    {"public_port": "65536"},
+    {"private_port": "80; ls"},
+    {"cnic": "123"},
+    {"customer_id": "FSD-0001 or 1=1"},
+    {"window": "custom", "start": "2026-11-30T09:00"},
+    {"window": "custom", "start": "2026-11-30T09:00", "end": "2026-12-01T09:01"},
+    {"window": "forever"},
+])
+def test_bad_inputs_rejected(admin_client, monkeypatch, data):
+    monkeypatch.setattr(annexa.subprocess, "run", lambda *a, **k: pytest.fail("nfdump must not run"))
+    response = admin_client.post(reverse("compliance:connection_logs"), data)
+    assert response.status_code == 200 and response.context["form"].errors
+    assert not AuditLog.objects.filter(action__startswith="compliance.").exists()
+
+
+@pytest.mark.django_db
+def test_presets_set_the_window(admin_client, dirs):
+    before = timezone.now()
+    admin_client.post(reverse("compliance:connection_logs"), {"window": "15m"})
+    admin_client.post(reverse("compliance:connection_logs"), {"window": "today", "sort": "asc"})
+    first, second = AuditLog.objects.filter(action="compliance.annex_a_search").order_by("pk")
+    start, end = (datetime.fromisoformat(first.after[k]) for k in ("start", "end"))
+    assert end - start == timedelta(minutes=15) and end >= before
+    start = datetime.fromisoformat(second.after["start"])
+    assert timezone.localtime(start, PKT).time() == datetime.min.time() and second.after["sort"] == "asc"
+
+
+@pytest.mark.django_db
+def test_export_uses_same_filters_and_is_post_only(admin_client, three_flows):
+    url = reverse("compliance:connection_logs")
+    get = admin_client.get(url, {"export": "csv", "dest_port": "53"})
+    assert get["Content-Type"].startswith("text/html") and "Content-Disposition" not in get
+    data = {"window": "custom", "start": "2026-11-30T09:30", "end": "2026-11-30T10:30", "protocol": "TCP",
+            "app": "HTTPS"}
+    screen = admin_client.post(url, data)
+    assert [dict(cells)["Dest Port"] for cells, _, _ in screen.context["rows"]] == [443]
+    export = admin_client.post(url, {**data, "export": "csv"})
+    body = export.content.decode("utf-8-sig").splitlines()
+    assert export["Content-Disposition"] == 'attachment; filename="annex-a.csv"'
+    assert len(body) == 2 and body[1].startswith("100.64.0.10,51234,203.0.113.5,40001,142.250.1.1,443,TCP / HTTPS")
+    audit_row = AuditLog.objects.get(action="compliance.annex_a_export")
+    assert audit_row.after["app"] == "HTTPS" and audit_row.after["protocol"] == "TCP"
+    assert audit_row.after["rows"] == 1 and audit_row.after["format"] == "csv"
+    search_row = AuditLog.objects.get(action="compliance.annex_a_search")
+    assert search_row.after["rows"] == 1 and search_row.after["format"] == "screen"
+
+
+@pytest.mark.django_db
+def test_unattributed_only_via_form(admin_client, three_flows):
+    response = admin_client.post(reverse("compliance:connection_logs"), {
+        "window": "custom", "start": "2026-11-30T09:30", "end": "2026-11-30T10:30", "unattributed": "on"})
+    rows = response.context["rows"]
+    assert [dict(cells)["Private IP"] for cells, _, _ in rows] == ["100.64.0.20"] and rows[0][2]
+    assert AuditLog.objects.get(action="compliance.annex_a_search").after["unattributed"] == "True"
+
+
+@pytest.mark.django_db
+def test_annex_b_excludes_drafts(admin_client, dirs):
+    nas = make_nas()
+    make_customer(1, nas)
+    draft = make_customer(2, nas, cnic="35202-2222222-2")
+    Customer.objects.filter(pk=draft.pk).update(status="draft")
+    body = admin_client.post(reverse("compliance:annex_b"), {"export": "csv"}).content.decode("utf-8-sig")
+    assert "FSD-0001" in body and "FSD-0002" not in body
+    assert AuditLog.objects.get(action="compliance.annex_b_export").after["rows"] == 1
+    assert admin_client.post(reverse("compliance:annex_b"), {"status": ""}).context["count"] == 1

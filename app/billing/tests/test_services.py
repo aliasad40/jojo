@@ -187,7 +187,7 @@ def test_invoice_html_context(site, make_service, radius, operator):
     ctx = invoice_context(inv)
     assert ctx["customer"] == svc.customer and list(ctx["lines"]) == list(inv.lines.all())
     html = render_invoice_html(inv, for_pdf=True)
-    for text in ("Tax Invoice", inv.number, "xyz.fsd.0001", "194.81", "179.07", "1373.00", "computer-generated"):
+    for text in ("Tax Invoice", inv.number, "xyz.fsd.0001", "194.81", "179.07", "1,373.00", "computer-generated"):
         assert text in html
     try:
         from billing.pdf import render_invoice_pdf

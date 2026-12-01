@@ -1,8 +1,12 @@
 {% for field in form %}
-<div class="col-12 col-md-auto">
+<div class="{{ col|default:'col-12 col-md-auto' }}">
+  {% if field.widget_type == "checkbox" %}
+  <div class="form-check mb-2">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+  {% else %}
   <label class="form-label small" for="{{ field.id_for_label }}">{{ field.label }}</label>
   {{ field }}
-  {% for e in field.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+  {% endif %}
+  {% for e in field.errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
 </div>
 {% endfor %}
-{% for e in form.non_field_errors %}<div class="col-12 text-danger small">{{ e }}</div>{% endfor %}
+{% for e in form.non_field_errors %}<div class="col-12 invalid-feedback d-block">{{ e }}</div>{% endfor %}

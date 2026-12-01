@@ -121,6 +121,11 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = env("ICPANEL_STATIC_ROOT", str(BASE_DIR / "staticfiles"))
 STATICFILES_DIRS = [BASE_DIR / "static"]
+# Hashed file names (panel.3f2a….css): after an update browsers fetch the new CSS/JS instead of a cached copy.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"},
+}
 MEDIA_URL = "/media/"
 MEDIA_ROOT = env("ICPANEL_MEDIA_ROOT", str(BASE_DIR / "media"))
 
