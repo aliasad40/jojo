@@ -9,7 +9,7 @@ A self-hosted, white-label panel for small MikroTik PPPoE ISPs in Pakistan. It c
 
 One Ubuntu 26.04 server, one company, one command: `sudo ./install.sh`.
 
-> **Status: pre-alpha.** All modules and the installer are written and unit-tested, but nothing has run on a real Ubuntu 26.04 server or MikroTik yet (Phase 0, `docs/phase0.md`). Do not use in production.
+> **Status: beta.** Running on one ISP's Ubuntu 26.04 server with MikroTik RouterOS v7. Test on your own lab first and keep the backup key safe.
 
 ## Requirements
 
@@ -18,14 +18,26 @@ One Ubuntu 26.04 server, one company, one command: `sudo ./install.sh`.
 
 ## Install
 
-On a fresh Ubuntu 26.04 LTS server with a static LAN IP:
+On a fresh Ubuntu 26.04 LTS server with a static LAN IP, logged in as a user with sudo (or as root):
 
 ```bash
-sha256sum -c SHA256SUMS            # verify the download
-tar xzf icpanel-<version>.tar.gz
-cd icpanel-<version>
-sudo ./install.sh                  # asks nothing
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/aliasad40/jojo.git icpanel-src
+cd icpanel-src
+sudo ./install.sh                  # asks nothing; takes 10-20 minutes
 ```
+
+Keep `icpanel-src` outside `/opt/icpanel` (the installer copies the code there). The installer needs Internet access for Ubuntu packages, Python packages and ClickHouse.
+
+**Update later** (takes an encrypted backup first, keeps all data and settings):
+
+```bash
+cd icpanel-src
+git pull
+sudo ./installer/update.sh
+```
+
+**Check the install:** `sudo /opt/icpanel/installer/healthcheck.sh` prints PASS/WARN/FAIL per check.
 
 The installer asks no questions: it detects the server IP, uses self-signed HTTPS, creates the user `admin` with a random password (printed at the end and kept in `/root/icpanel-admin-password.txt`) and adds no router. Log in, then set company, short code, city, logo, tax details and routers in Settings, and change the admin password under Users.
 
@@ -37,7 +49,7 @@ At the end the installer prints the panel URL, the admin user and:
 - `/root/icpanel-backup-key.txt`: the only key that can decrypt backups. Copy it off the server and delete it there.
 - The off-site SSH public key, for the server named in Settings > Off-site sync.
 
-The install also sets up the Alog NAT log server (vendor/alog): ClickHouse and Redis on loopback, and Alog's receiver (UDP/TCP 514, keeps only firewall lines with a NAT translation), worker and maintenance timer, which store Annex-A NAT logs in ClickHouse for 14 months and export a monthly archive to `/var/backups/network-log-server/archive`. Routers send topic `firewall` to UDP 514 and `system,ppp` to UDP 5140 (rsyslog, Router Logs). `sudo nls-admin status` shows its rows and disk use. ClickHouse data is not in the nightly backup (too large); the off-site sync copies Alog's monthly archive, or copy it off the server yourself. Redis requires a password (`NLS_REDIS_PASSWORD` in `/etc/network-log-server/.env`; use `sudo env REDISCLI_AUTH=... redis-cli`). The nfcapd flow collector stays disabled until the first router is added.
+The install also sets up the Alog NAT log server (vendor/alog): ClickHouse and Redis on loopback, and Alog's receiver (UDP/TCP 514, keeps only firewall lines with a NAT translation), worker and maintenance timer, which store Annex-A NAT logs in ClickHouse for 14 months and export a monthly archive to `/var/backups/network-log-server/archive`. Routers send only topic `firewall` (the NAT lines) to UDP 514; nothing else is collected. `sudo nls-admin status` shows its rows and disk use. ClickHouse data is not in the nightly backup (too large); the off-site sync copies Alog's monthly archive, or copy it off the server yourself. Redis requires a password (`NLS_REDIS_PASSWORD` in `/etc/network-log-server/.env`; use `sudo env REDISCLI_AUTH=... redis-cli`).
 
 Re-running `install.sh` repairs the install and never replaces existing secrets or keys.
 
@@ -46,7 +58,7 @@ Re-running `install.sh` repairs the install and never replaces existing secrets 
 | Update to a new release | `sudo icpanel-<new>/installer/update.sh` (takes an encrypted backup first) |
 | Health check | `sudo /opt/icpanel/installer/healthcheck.sh` (also daily 06:00 by `icpanel-health.timer`; a failure raises a panel alert) |
 | Backup now | `sudo /opt/icpanel/installer/backup.sh` (runs nightly at 02:00) |
-| Restore | `sudo /opt/icpanel/installer/restore.sh <backup.tar.age> <private key>` (backs up the current state first) |
+| Restore | Settings > Backup > Restore in the panel (upload the backup and its key), or `sudo /opt/icpanel/installer/restore.sh <backup.tar.age> <private key>`; both back up the current state first |
 | Uninstall (keeps data) | `sudo /opt/icpanel/installer/uninstall.sh` (`--purge` needs an Archive Export) |
 
 ## Repository layout
