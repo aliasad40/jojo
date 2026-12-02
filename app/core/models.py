@@ -14,6 +14,18 @@ TAX_AUTHORITIES = [
 ]
 
 
+# Colour themes (docs/ui-guide.md, "Themes"). The key is the CSS data-theme value.
+THEMES = [
+    ("ocean", "Ocean (corporate blue)"),
+    ("plum", "Plum (Odoo 17 style)"),
+    ("midnight", "Midnight (dark)"),
+    ("emerald", "Emerald (green)"),
+    ("sunset", "Sunset (warm orange)"),
+]
+WEEKDAYS = [(0, "Monday"), (1, "Tuesday"), (2, "Wednesday"), (3, "Thursday"), (4, "Friday"), (5, "Saturday"),
+            (6, "Sunday")]
+
+
 def default_alert_rules():
     """Alert thresholds (design v2, NMS). Editable in Settings."""
     return {
@@ -72,6 +84,8 @@ class SiteSettings(models.Model):
         default=False,
         help_text="Alert when the nightly backup or off-site copy is missing (backups still run when off)",
     )
+    default_theme = models.CharField(max_length=12, choices=THEMES, default="ocean",
+                                     help_text="Used by staff who have not picked their own theme")
 
     offsite_target = models.CharField(
         max_length=200, blank=True, help_text="user@host:/path for nightly rsync over SSH; empty = off"
@@ -141,3 +155,35 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.at:%Y-%m-%d %H:%M} {self.username} {self.action}"
+
+
+class StaffProfile(models.Model):
+    """HR details of a staff user: designation, contact, shift, and their chosen theme."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="staff")
+    designation = models.CharField(max_length=80, blank=True)
+    department = models.CharField(max_length=80, blank=True)
+    mobile = models.CharField(max_length=12, blank=True)
+    cnic = models.CharField("CNIC", max_length=15, blank=True)
+    joining_date = models.DateField(null=True, blank=True)
+    shift_start = models.TimeField(null=True, blank=True)
+    shift_end = models.TimeField(null=True, blank=True, help_text="Earlier than the start = shift ends next day")
+    weekly_off = models.PositiveSmallIntegerField(choices=WEEKDAYS, null=True, blank=True)
+    theme = models.CharField(max_length=12, choices=THEMES, blank=True, help_text="Empty = company default")
+
+    def __str__(self):
+        return f"{self.user.get_username()} ({self.designation or 'staff'})"
+
+    def on_shift(self, moment=None):
+        """True when `moment` (local time) is inside the shift and not on the weekly off day."""
+        from django.utils import timezone
+
+        if self.shift_start is None or self.shift_end is None:
+            return None
+        now = timezone.localtime(moment)
+        if self.weekly_off is not None and now.weekday() == self.weekly_off:
+            return False
+        t = now.time()
+        if self.shift_start <= self.shift_end:
+            return self.shift_start <= t < self.shift_end
+        return t >= self.shift_start or t < self.shift_end  # night shift over midnight

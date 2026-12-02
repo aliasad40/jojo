@@ -8,9 +8,10 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 
 from compliance.models import PortAppMap
-from core.models import SiteSettings, default_alert_rules
+from core.models import SiteSettings, StaffProfile, default_alert_rules
 from core.roles import ALL_ROLES
 from customers.models import Area, City, Customer
+from customers.validators import validate_cnic, validate_mobile
 
 ROLE_CHOICES = [(r, r) for r in ALL_ROLES]
 LOGO_MAX_BYTES = 1024 * 1024
@@ -273,3 +274,33 @@ class UserEditForm(BootstrapMixin, forms.ModelForm):
 
 class UserPasswordForm(BootstrapMixin, SetPasswordForm):
     pass
+
+
+class StaffProfileForm(BootstrapMixin, forms.ModelForm):
+    """HR block on the user form: designation, contact, joining date and shift."""
+
+    class Meta:
+        model = StaffProfile
+        fields = ("designation", "department", "mobile", "cnic", "joining_date", "shift_start", "shift_end",
+                  "weekly_off")
+        widgets = {
+            "joining_date": forms.DateInput(attrs={"type": "date"}),
+            "shift_start": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+            "shift_end": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+        }
+        help_texts = {"mobile": "e.g. 03001234567", "cnic": "13 digits, dashes optional",
+                      "shift_end": "Earlier than the start means the shift ends the next day (night shift)."}
+
+    def clean_mobile(self):
+        value = self.cleaned_data["mobile"]
+        return validate_mobile(value) if value else ""
+
+    def clean_cnic(self):
+        value = self.cleaned_data["cnic"]
+        return validate_cnic(value) if value else ""
+
+    def clean(self):
+        data = super().clean()
+        if bool(data.get("shift_start")) != bool(data.get("shift_end")):
+            raise ValidationError("Give both shift start and shift end, or neither.")
+        return data

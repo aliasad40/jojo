@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}About{% endblock %}
+{% block extra_head %}<style>
+  .urdu { font-family: "Jameel Noori Nastaleeq", "Jameel Noori Nastaleeq Kasheeda", "Noto Nastaliq Urdu",
+          "Urdu Typesetting", "Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif;
+          line-height: 2.2; font-size: 1.15rem; text-align: right; }
+  .urdu ul { padding-right: 1.25rem; padding-left: 0; }
+</style>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-info-circle" aria-hidden="true"></i> About</h1>
+    <p class="page-sub">ISP Commencement Panel · version {{ version }}</p>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-12 col-xl-7">
+    <div class="panel-card">
+      <div class="panel-card-head"><span><i class="bi bi-gift" aria-hidden="true"></i> Free software for PTA compliance</span></div>
+      <div class="panel-card-body">
+        <p>The <strong>ISP Commencement Panel</strong> is free of cost. It was built so that internet service providers in
+          Pakistan can meet the compliance requirements of the <strong>Pakistan Telecommunication Authority (PTA)</strong>
+          from day one: the customer register (Annex-B), per-connection logs (Annex-A), RADIUS session records, and
+          retention of traffic data for at least one year under section 32 of the Prevention of Electronic Crimes Act
+          (PECA) 2016.</p>
+        <p>This software has been designed according to the PTA's compliance requirements, and every effort has been
+          made to cover all of them in one place.</p>
+        <p class="mb-0">Every PTA-licensed operator may install and use it at no charge. The source code is open, so it can be
+          reviewed, improved and shared under the terms of its licence.</p>
+      </div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-card-head"><span><i class="bi bi-bank" aria-hidden="true"></i> About the PTA</span></div>
+      <div class="panel-card-body">
+        <p>The Pakistan Telecommunication Authority is the federal regulator for telecommunication services in
+          Pakistan, established under the Pakistan Telecommunication (Re-organization) Act, 1996. It issues licences to
+          internet and telecom service providers, sets the conditions they must follow, and requires them to keep
+          subscriber records and connection logs that can be provided to the Authority and to law-enforcement agencies
+          on lawful request.</p>
+        <p class="mb-0">Official website: <a href="https://www.pta.gov.pk" target="_blank" rel="noopener noreferrer">www.pta.gov.pk</a></p>
+      </div>
+    </div>
+
+    <div class="panel-card border-warning">
+      <div class="panel-card-head"><span><i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i> Disclaimer</span></div>
+      <div class="panel-card-body">
+        <ul class="mb-3">
+          <li>Providing internet service <strong>without a valid PTA licence</strong>, or without meeting its compliance
+            requirements, is an <strong>offence under the laws of Pakistan</strong>.</li>
+          <li>Always follow the instructions, licence conditions and standard operating procedures issued by the PTA,
+            and keep your records accurate and complete.</li>
+          <li>This software is a tool to help with compliance. It is not legal or tax advice. Responsibility for
+            compliance remains with the licence holder; confirm tax rates and report formats with your tax consultant
+            and compliance staff.</li>
+          <li>This software is independent. It is not developed, approved or endorsed by the Pakistan
+            Telecommunication Authority.</li>
+        </ul>
+        <p class="small text-body-secondary mb-0">The software is provided "as is", without warranty of any kind.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-xl-5">
+    <div class="panel-card">
+      <div class="panel-card-head"><span><i class="bi bi-person-badge" aria-hidden="true"></i> Credits</span></div>
+      <div class="panel-card-body">
+        <dl class="kv mb-0">
+          <dt>Developed by</dt><dd>Ali Asad</dd>
+          <dt>Email</dt><dd><a href="mailto:ali.asad@kknetworks.com.pk">ali.asad@kknetworks.com.pk</a></dd>
+          <dt>Version</dt><dd>{{ version }}</dd>
+          <dt>Licence</dt><dd>GNU Affero General Public License v3.0 (AGPL-3.0)</dd>
+          <dt>NAT log server</dt><dd>Alog (network log server), MIT licence</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-card-head"><span><i class="bi bi-c-circle" aria-hidden="true"></i> Copyright</span></div>
+      <div class="panel-card-body">
+        <p class="mb-2"><strong>© 2026–2027 Ali Asad.</strong></p>
+        <p class="small text-body-secondary mb-0">Free software: you may use, study, share and modify it under the
+          terms of the GNU AGPL-3.0. If you run a modified version for others over a network, you must make your source
+          code available to them.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel-card urdu" lang="ur" dir="rtl">
+  <div class="panel-card-head"><span>اردو</span></div>
+  <div class="panel-card-body">
+    <h2 class="h5">پی ٹی اے کمپلائنس کے لیے مفت سافٹ ویئر</h2>
+    <p>آئی ایس پی کمنسمنٹ پینل بالکل مفت ہے۔ یہ اس لیے بنایا گیا ہے تاکہ پاکستان کے انٹرنیٹ سروس فراہم کرنے والے ادارے
+      پہلے دن سے پاکستان ٹیلی کمیونیکیشن اتھارٹی (پی ٹی اے) کی کمپلائنس کی شرائط پوری کر سکیں: صارفین کا رجسٹر (اینیکس-بی)،
+      ہر کنکشن کا ریکارڈ (اینیکس-اے)، ریڈیس سیشن کا ریکارڈ، اور الیکٹرانک جرائم کی روک تھام کے قانون (پیکا) 2016 کی دفعہ 32
+      کے تحت ٹریفک ڈیٹا کو کم از کم ایک سال تک محفوظ رکھنا۔</p>
+    <p>یہ سافٹ ویئر پی ٹی اے کی کمپلائنس کی شرائط کے مطابق بنایا گیا ہے، اور کوشش کی گئی ہے کہ تمام ضروری چیزیں ایک ہی جگہ پوری ہوں۔</p>
+    <p>پی ٹی اے سے لائسنس یافتہ ہر ادارہ اسے بغیر کسی معاوضے کے انسٹال اور استعمال کر سکتا ہے۔</p>
+
+    <h2 class="h5 mt-4">پی ٹی اے کا تعارف</h2>
+    <p>پاکستان ٹیلی کمیونیکیشن اتھارٹی پاکستان میں ٹیلی کمیونیکیشن خدمات کا وفاقی ریگولیٹر ہے، جو پاکستان ٹیلی کمیونیکیشن
+      (ری آرگنائزیشن) ایکٹ 1996 کے تحت قائم ہوا۔ یہ انٹرنیٹ اور ٹیلی کام کمپنیوں کو لائسنس جاری کرتا ہے، ان کی شرائط طے کرتا ہے،
+      اور انہیں صارفین کا ریکارڈ اور کنکشن لاگز رکھنے کا پابند بناتا ہے تاکہ قانونی درخواست پر اتھارٹی اور قانون نافذ کرنے
+      والے اداروں کو فراہم کیے جا سکیں۔ سرکاری ویب سائٹ:
+      <a href="https://www.pta.gov.pk" target="_blank" rel="noopener noreferrer" dir="ltr">www.pta.gov.pk</a></p>
+
+    <h2 class="h5 mt-4">اعلانِ دستبرداری</h2>
+    <ul>
+      <li>پی ٹی اے کے درست لائسنس کے بغیر، یا اس کی کمپلائنس کی شرائط پوری کیے بغیر انٹرنیٹ سروس فراہم کرنا پاکستان کے قانون
+        کے تحت جرم ہے۔</li>
+      <li>پی ٹی اے کی جاری کردہ ہدایات، لائسنس کی شرائط اور طریقۂ کار پر ہمیشہ عمل کریں، اور اپنا ریکارڈ درست اور مکمل رکھیں۔</li>
+      <li>یہ سافٹ ویئر کمپلائنس میں مدد کا ایک ذریعہ ہے، قانونی یا ٹیکس مشورہ نہیں۔ کمپلائنس کی ذمہ داری لائسنس ہولڈر کی ہے؛
+        ٹیکس کی شرحیں اور رپورٹوں کی شکل اپنے ٹیکس مشیر اور کمپلائنس عملے سے تصدیق کریں۔</li>
+      <li>یہ سافٹ ویئر آزاد ہے۔ اسے پاکستان ٹیلی کمیونیکیشن اتھارٹی نے نہ بنایا ہے، نہ منظور کیا ہے اور نہ ہی اس کی توثیق کی ہے۔</li>
+    </ul>
+
+    <h2 class="h5 mt-4">کریڈٹ</h2>
+    <p class="mb-1">تیار کردہ: علی اسد</p>
+    <p class="mb-1">ای میل: <a href="mailto:ali.asad@kknetworks.com.pk" dir="ltr">ali.asad@kknetworks.com.pk</a></p>
+    <p class="mb-0">جملہ حقوق © 2026–2027 علی اسد۔ یہ مفت سافٹ ویئر ہے جو جی این یو اے جی پی ایل-3.0 لائسنس کے تحت دستیاب ہے۔</p>
+  </div>
+</div>
+{% endblock %}

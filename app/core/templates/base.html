@@ -1,5 +1,5 @@
 {% load static %}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{ theme }}"{% if theme == 'midnight' %} data-bs-theme="dark"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,16 +7,17 @@
   <link rel="stylesheet" href="{% static 'vendor/bootstrap-5.3.9/bootstrap.min.css' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons-1.13.2/bootstrap-icons.min.css' %}">
   <link rel="stylesheet" href="{% static 'css/panel.css' %}">
+  {% block extra_head %}{% endblock %}
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 {% if user.is_authenticated %}
+{% url 'core:about' as u_about %}{% url 'core:set_theme' as u_theme %}
 <a class="visually-hidden-focusable skip-link" href="#main">Skip to content</a>
 <div class="app-shell">
-  <aside id="sidebar" class="app-sidebar offcanvas-lg offcanvas-start" data-bs-theme="dark" tabindex="-1" aria-label="Main menu">
+  <aside id="sidebar" class="app-sidebar offcanvas-lg offcanvas-start" data-bs-theme="{% if theme == 'plum' %}light{% else %}dark{% endif %}" tabindex="-1" aria-label="Main menu">
     <div class="d-flex align-items-center">
       <a class="sidebar-brand flex-grow-1" href="{% url 'nms:dashboard' %}">
-        {% if site_settings.logo %}<img class="brand-logo" src="{{ site_settings.logo.url }}" alt="">{% else %}<span class="brand-mark" aria-hidden="true"><i class="bi bi-broadcast"></i></span>{% endif %}
-        <span class="brand-name">{{ site_settings.company_name }}</span>
+        {% if site_settings.logo %}<img class="brand-logo" src="{{ site_settings.logo.url }}" alt="{{ site_settings.company_name }}">{% else %}<span class="brand-initials" role="img" aria-label="{{ site_settings.company_name }}">{{ site_settings.short_code|default:site_settings.company_name|slice:":3" }}</span>{% endif %}
       </a>
       <button type="button" class="btn-close d-lg-none me-3" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close menu"></button>
     </div>
@@ -41,12 +42,15 @@
 
       {% if is_admin %}<div class="nav-group">Admin</div>
       {% if u_packages %}<a class="nav-link {% if url == 'packages' %}active{% endif %}" href="{{ u_packages }}"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Packages</span></a>{% endif %}
-      <a class="nav-link {% if ns == 'core' and url != 'users' and url != 'audit' or ns == 'radius' and url != 'online' %}active{% endif %}" href="{% url 'core:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span></a>
+      <a class="nav-link {% if ns == 'core' and url != 'users' and url != 'audit' and url != 'about' or ns == 'radius' and url != 'online' %}active{% endif %}" href="{% url 'core:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span></a>
       <a class="nav-link {% if url == 'users' %}active{% endif %}" href="{% url 'core:users' %}"><i class="bi bi-person-badge" aria-hidden="true"></i><span>Users</span></a>
       <a class="nav-link {% if url == 'audit' %}active{% endif %}" href="{% url 'core:audit' %}"><i class="bi bi-journal-text" aria-hidden="true"></i><span>Audit Log</span></a>
       {% endif %}
       {% endwith %}
     </nav>
+    {% if u_about %}<div class="sidebar-foot">
+      <a class="nav-link {% if request.resolver_match.url_name == 'about' %}active{% endif %}" href="{{ u_about }}"><i class="bi bi-info-circle" aria-hidden="true"></i><span>About</span></a>
+    </div>{% endif %}
   </aside>
 
   <div class="app-main">
@@ -54,7 +58,7 @@
       <button class="btn btn-light d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar"
               aria-controls="sidebar" aria-label="Open menu"><i class="bi bi-list" aria-hidden="true"></i></button>
       <a class="topbar-brand d-lg-none" href="{% url 'nms:dashboard' %}">
-        {% if site_settings.logo %}<img src="{{ site_settings.logo.url }}" alt="">{% endif %}<span>{{ site_settings.company_name }}</span>
+        {% if site_settings.logo %}<img src="{{ site_settings.logo.url }}" alt="{{ site_settings.company_name }}">{% else %}<span class="brand-initials" role="img" aria-label="{{ site_settings.company_name }}">{{ site_settings.short_code|default:site_settings.company_name|slice:":3" }}</span>{% endif %}
       </a>
       <div class="dropdown user-menu ms-auto">
         <button class="btn btn-light d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
@@ -65,7 +69,14 @@
         </button>
         <div class="dropdown-menu dropdown-menu-end shadow-sm">
           <div class="dropdown-header">Signed in as <strong>{{ user.get_username }}</strong></div>
+          {% if u_theme %}<div class="dropdown-divider"></div>
+          <h6 class="dropdown-header">Theme</h6>
+          {% for key, label in themes %}<form method="post" action="{{ u_theme }}">{% csrf_token %}
+            <input type="hidden" name="theme" value="{{ key }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="dropdown-item theme-option"{% if key == theme %} aria-current="true"{% endif %}><span class="theme-swatch sw-{{ key }}" aria-hidden="true"></span><span class="flex-grow-1">{{ label }}</span>{% if key == theme %}<i class="bi bi-check2" aria-hidden="true"></i>{% endif %}</button>
+          </form>{% endfor %}{% endif %}
           <div class="dropdown-divider"></div>
+          {% if u_about %}<a class="dropdown-item" href="{{ u_about }}"><i class="bi bi-info-circle" aria-hidden="true"></i> About</a>{% endif %}
           <form method="post" action="{% url 'core:logout' %}">{% csrf_token %}
             <button class="dropdown-item text-danger"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Log out</button>
           </form>

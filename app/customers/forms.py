@@ -21,7 +21,7 @@ def bootstrap(form):
     for field in form.fields.values():
         widget = field.widget
         css = "form-control"
-        if isinstance(widget, forms.CheckboxInput):
+        if isinstance(widget, (forms.CheckboxInput, forms.RadioSelect)):
             css = "form-check-input"
         elif isinstance(widget, forms.Select):
             css = "form-select"
@@ -41,8 +41,8 @@ class BasicForm(forms.ModelForm):
     class Meta:
         model = Customer
         fields = ["name", "mobile", "alt_contact", "email", "cnic", "type", "ntn"]
-        help_texts = {"ntn": "Corporate only, e.g. 1234567-8."}
-        widgets = {}
+        help_texts = {"ntn": "Required for Corporate, e.g. 1234567-8."}
+        widgets = {"type": forms.RadioSelect(attrs={"class": "form-check-input"})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

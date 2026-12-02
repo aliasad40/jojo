@@ -1,0 +1,5 @@
+{% extends "core/form.html" %}
+{% block extra_fields %}
+<h2 class="h6 mt-4 mb-3 text-body-secondary"><i class="bi bi-clock-history" aria-hidden="true"></i> HR and shift</h2>
+{% with form=hform %}{% include "core/_fields.html" %}{% endwith %}
+{% endblock %}

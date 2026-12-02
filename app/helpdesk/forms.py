@@ -18,8 +18,18 @@ def staff_users():
         .objects.filter(is_active=True)
         .filter(Q(is_superuser=True) | Q(groups__name__in=[ADMIN, OPERATOR]))
         .distinct()
+        .select_related("staff")
         .order_by("username")
     )
+
+
+class StaffChoiceField(forms.ModelChoiceField):
+    """Staff picker that marks who is on shift right now (StaffProfile shift timing)."""
+
+    def label_from_instance(self, user):
+        name = user.get_full_name() or user.get_username()
+        staff = getattr(user, "staff", None)
+        return f"{name} (on shift)" if staff is not None and staff.on_shift() else name
 
 
 class TicketForm(BootstrapMixin, forms.ModelForm):
@@ -45,7 +55,9 @@ class TicketForm(BootstrapMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["assigned_to"].queryset = staff_users()
+        self.fields["assigned_to"] = StaffChoiceField(
+            queryset=staff_users(), required=False, label="Assigned to",
+            widget=forms.Select(attrs={"class": "form-select"}))
         self.order_fields(["customer_ref"])
 
     def clean_customer_ref(self):
@@ -61,7 +73,7 @@ class TicketForm(BootstrapMixin, forms.ModelForm):
 class TicketUpdateForm(BootstrapMixin, forms.Form):
     note = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
     status = forms.ChoiceField(required=False, label="Change status")
-    assigned_to = forms.ModelChoiceField(queryset=None, required=False, label="Assigned to")
+    assigned_to = StaffChoiceField(queryset=None, required=False, label="Assigned to")
 
     def __init__(self, *args, ticket, **kwargs):
         super().__init__(*args, **kwargs)

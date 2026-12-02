@@ -56,3 +56,28 @@ Dashboard `bi-speedometer2` · Customers `bi-people` · Packages `bi-box-seam` �
 ## Wording
 
 Short English labels, sentence case ("New customer", not "Add New Customer"). Money as `Rs 1,373.00`. Dates `01-12-2026`, times `14:05` (Asia/Karachi).
+
+## Themes
+
+Five themes, picked per user from the top-bar account menu (POST to `core:set_theme`); staff without a choice get `SiteSettings.default_theme`. `base.html` renders `<html data-theme="{{ theme }}">` (plus `data-bs-theme="dark"` for midnight).
+
+| Key | Look | Sidebar | Primary (text on it) |
+|---|---|---|---|
+| `ocean` (default) | corporate blue | `#0F172A` | `#2563EB` (white) |
+| `plum` | Odoo 17 style, light sidebar, teal `#017E84` accents | `#FFFFFF` | `#714B67` (white) |
+| `midnight` | full dark | `#0B1120` | `#22C55E` (`#0F172A`) |
+| `emerald` | green | `#064E3B` | `#047857` (white) |
+| `sunset` | warm orange | `#1C1917` | `#C2410C` (white) |
+
+Rules:
+- Every colour in `panel.css` is an `--ip-*` variable; a theme is one `[data-theme="key"]` block that redefines them. Bootstrap's `--bs-primary`, links, `btn-primary`, focus ring, nav pills, pagination, checkboxes and dropdowns are mapped to these variables, so use Bootstrap classes (`btn-primary`, `text-primary`, `bg-primary-subtle`) and never hard-code a hex colour in a template.
+- Text colours are checked for WCAG AA (4.5:1) on their background. `#059669` and `#EA580C` fail with white text, so emerald and sunset use `#047857` and `#C2410C` for solid fills.
+- Status badges use the `--ip-st-*` variables; midnight has its own dark set so every status stays readable.
+- Print is always light, whatever the screen theme.
+- Adding a theme: add the key to `core.models.THEMES`, a `[data-theme="key"]` block (override only what differs from ocean), a `--ip-sw-key` swatch and a `.sw-key` rule.
+
+## Branding
+
+After login the sidebar (and phone top bar) shows only the company logo; without a logo it shows a rounded badge with `short_code` (up to 3 letters), labelled with the company name for screen readers. The login and locked pages show logo + company name.
+
+Pages may add to `<head>` with `{% block extra_head %}`. Right-to-left content (e.g. Urdu) goes in an element with `dir="rtl"`; list padding and icon gaps mirror automatically.

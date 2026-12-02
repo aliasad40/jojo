@@ -456,3 +456,43 @@ def test_reboot_needs_typed_confirmation_and_can_be_cancelled(admin_client):
     assert actions(run) == [[*HELPER, "reboot"], [*HELPER, "cancel-reboot"]]
     assert AuditLog.objects.get(action="system.reboot").after == {"ok": True}
     assert AuditLog.objects.get(action="system.cancel_reboot").after == {"ok": True}
+
+
+@pytest.mark.django_db
+def test_staff_profile_shift_and_theme(admin_client):
+    import datetime as dt
+    from unittest import mock as _mock
+
+    from core.models import StaffProfile
+
+    data = {"username": "ayesha", "first_name": "Ayesha", "email": "", "role": "Operator",
+            "password1": "Long-enough-pass1", "password2": "Long-enough-pass1",
+            "hr-designation": "Support officer", "hr-department": "Helpdesk", "hr-mobile": "0300-1234567",
+            "hr-cnic": "3520212345671", "hr-joining_date": "2026-12-01", "hr-shift_start": "22:00",
+            "hr-shift_end": "06:00", "hr-weekly_off": "4"}
+    assert admin_client.post(reverse("core:user_new"), data).status_code == 302
+    hr = StaffProfile.objects.get(user__username="ayesha")
+    assert (hr.mobile, hr.cnic) == ("03001234567", "35202-1234567-1")
+    tz = dt.timezone(dt.timedelta(hours=5))
+    with _mock.patch("django.utils.timezone.localtime", side_effect=lambda m=None: m):
+        assert hr.on_shift(dt.datetime(2026, 12, 2, 23, 30, tzinfo=tz))      # Wednesday night
+        assert hr.on_shift(dt.datetime(2026, 12, 3, 5, 59, tzinfo=tz))       # Thursday early morning
+        assert not hr.on_shift(dt.datetime(2026, 12, 3, 12, 0, tzinfo=tz))   # midday
+        assert not hr.on_shift(dt.datetime(2026, 12, 4, 23, 0, tzinfo=tz))   # Friday = weekly off
+    bad = {**data, "username": "x2", "hr-shift_end": ""}
+    assert admin_client.post(reverse("core:user_new"), bad).status_code == 200  # start without end
+
+    assert admin_client.post(reverse("core:set_theme"), {"theme": "midnight", "next": "/"}).status_code == 302
+    assert 'data-theme="midnight"' in admin_client.get(reverse("core:about")).content.decode()
+    assert admin_client.post(reverse("core:set_theme"), {"theme": "neon"}).status_code == 404
+
+
+@pytest.mark.django_db
+def test_about_page_has_credits_disclaimer_and_urdu(client):
+    from django.contrib.auth.models import User as U
+
+    client.force_login(U.objects.create_user("viewer", password="Long-enough-pass1"))
+    html = client.get(reverse("core:about")).content.decode()
+    for text in ("ali.asad@kknetworks.com.pk", "free of cost", "offence under the laws of Pakistan",
+                 "not developed, approved or endorsed", "2026–2027", 'lang="ur"', "اعلانِ دستبرداری"):
+        assert text in html

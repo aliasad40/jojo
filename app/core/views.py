@@ -5,6 +5,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -13,6 +14,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from compliance.models import PortAppMap
@@ -24,15 +26,18 @@ from core.forms import (
     NotificationsForm,
     OffsiteForm,
     PortAppMapForm,
+    StaffProfileForm,
     TaxBillingForm,
     UserCreateForm,
     UserEditForm,
     UserPasswordForm,
 )
-from core.models import AuditLog, SiteSettings
+from core.models import THEMES, AuditLog, SiteSettings, StaffProfile
 from core.roles import ADMIN, ALL_ROLES, role_required
 from core.utils import SERVICES, client_ip, run_nas_sync, service_control, service_states
 from customers.models import Area, City
+
+ICPANEL_VERSION = "1.0.0-beta"
 
 User = get_user_model()
 
@@ -261,9 +266,20 @@ def set_role(user, role):
         user.save(update_fields=["is_superuser"])
 
 
-def _user_form(request, form, title):
-    ctx = {"form": form, "title": title, "back": reverse("core:users"), "icon": "bi-person-badge"}
-    return render(request, "core/form.html", ctx)
+def _user_form(request, form, title, hform):
+    ctx = {"form": form, "hform": hform, "title": title, "back": reverse("core:users"), "icon": "bi-person-badge"}
+    return render(request, "core/user_form.html", ctx)
+
+
+def _hr_form(request, user=None):
+    profile = (StaffProfile.objects.filter(user=user).first() if user else None) or StaffProfile()
+    return StaffProfileForm(request.POST or None, instance=profile, prefix="hr")
+
+
+def _save_hr(hform, user):
+    profile = hform.save(commit=False)
+    profile.user = user
+    profile.save()
 
 
 def _user_snapshot(user):
@@ -272,28 +288,31 @@ def _user_snapshot(user):
 
 @role_required(ADMIN)
 def users(request):
-    rows = User.objects.prefetch_related("groups").order_by("username")
-    return render(request, "core/users.html", {"rows": [(u, role_of(u)) for u in rows]})
+    rows = User.objects.prefetch_related("groups").select_related("staff").order_by("username")
+    return render(request, "core/users.html", {"rows": [(u, role_of(u), getattr(u, "staff", None)) for u in rows]})
 
 
 @role_required(ADMIN)
 def user_new(request):
     form = UserCreateForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    hform = _hr_form(request)
+    if request.method == "POST" and form.is_valid() & hform.is_valid():  # bitwise: show every error
         with transaction.atomic():
             user = form.save()
             set_role(user, form.cleaned_data["role"])
-            audit(request, "user.create", user, after=_user_snapshot(user))
+            _save_hr(hform, user)
+            audit(request, "user.create", user, after={**_user_snapshot(user), **snapshot(user.staff)})
         messages.success(request, f"User {user.username} created.")
         return redirect("core:users")
-    return _user_form(request, form, "Add user")
+    return _user_form(request, form, "Add user", hform)
 
 
 @role_required(ADMIN)
 def user_edit(request, pk):
     user = get_object_or_404(User, pk=pk)
     form = UserEditForm(request.POST or None, instance=user, initial={"role": role_of(user)})
-    if request.method == "POST" and form.is_valid():
+    hform = _hr_form(request, user)
+    if request.method == "POST" and form.is_valid() & hform.is_valid():
         role = form.cleaned_data["role"]
         if role != role_of(user) and user == request.user:
             form.add_error("role", "You cannot change your own role.")
@@ -304,11 +323,12 @@ def user_edit(request, pk):
             with transaction.atomic():
                 user = form.save()
                 set_role(user, role)
+                _save_hr(hform, user)
                 audit(request, "user.update", user, before, _user_snapshot(user))
             messages.success(request, f"User {user.username} saved.")
             return redirect("core:users")
     title = f"Edit user {user.username}"
-    return _user_form(request, form, title)
+    return _user_form(request, form, title, hform)
 
 
 @role_required(ADMIN)
@@ -375,3 +395,24 @@ def audit_log(request):
     query.pop("page", None)
     return render(request, "core/audit.html", {"page": page, "f": g, "query": query.urlencode()})
 
+
+
+@login_required
+@require_POST
+def set_theme(request):
+    """Any staff user picks their own colour theme (stored on their staff profile)."""
+    theme = request.POST.get("theme", "")
+    if theme not in dict(THEMES):
+        raise Http404
+    profile, _ = StaffProfile.objects.get_or_create(user=request.user)
+    profile.theme = theme
+    profile.save(update_fields=["theme"])
+    back = request.POST.get("next") or request.META.get("HTTP_REFERER", "")
+    if url_has_allowed_host_and_scheme(back, {request.get_host()}, require_https=request.is_secure()):
+        return redirect(back)
+    return redirect("nms:dashboard")
+
+
+@login_required
+def about(request):
+    return render(request, "core/about.html", {"version": ICPANEL_VERSION})
