@@ -69,8 +69,12 @@ def dashboard(request):
 @role_required(OPERATOR)
 def status(request):
     routers = []
+    daily = traffic.GRAPHS[0]  # last 24 h, 5-minute averages
     for nas in Nas.objects.filter(is_active=True):  # shortcut: one query per router; fine for tens of routers
-        routers.append((nas, nas.metrics.first()))
+        # One graph per router here (the first one added); the router page has all of them.
+        first = nas.traffic_graphs.select_related("nas").order_by("pk")[:1]
+        charts = [(g, traffic.build_graph(g, *daily)) for g in first]
+        routers.append((nas, nas.metrics.first(), charts))
     open_alerts = Alert.objects.filter(resolved_at__isnull=True).select_related("nas", "acknowledged_by")
     history = Paginator(Alert.objects.filter(resolved_at__isnull=False).select_related("nas"), 25)
     return render(request, "nms/status.html", {

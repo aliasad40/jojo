@@ -259,3 +259,16 @@ def test_router_page_lists_interfaces(client, nas, graph, _no_live_router_api):
 
 def test_migrations_are_in_sync():
     call_command("makemigrations", "--check", "--dry-run", verbosity=0)
+
+
+@pytest.mark.django_db
+def test_nms_page_shows_one_daily_graph_per_router(client, graph):
+    second = TrafficGraph.objects.create(nas=graph.nas, interface="ether2")
+    now = timezone.now()
+    feed(graph, now - timedelta(minutes=10), 0, 0)
+    feed(graph, now - timedelta(minutes=5), 75_000_000, 37_500_000)  # 2 Mbps in, 1 Mbps out over 300 s
+    client.force_login(make_user("op", OPERATOR))
+    html = client.get(reverse("nms:status")).content.decode()
+    assert reverse("nms:traffic", args=[graph.pk]) in html and "5-minute average" in html
+    assert reverse("nms:traffic", args=[second.pk]) not in html  # only the first graph on this page
+    assert 'class="tg-in"' in html

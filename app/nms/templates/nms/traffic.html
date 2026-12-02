@@ -15,25 +15,7 @@
 <div class="panel-card mb-4">
   <div class="panel-card-head">{{ c.name }} <span class="small text-body-secondary">{{ c.subtitle }}</span></div>
   <div class="panel-card-body">
-    <svg class="traffic-graph" viewBox="0 0 {{ c.w }} {{ c.h }}" role="img" aria-label="{{ c.summary }}">
-      <text class="tg-title" x="{{ c.mid_x }}" y="16" text-anchor="middle">{{ c.title }} ({{ c.name }} {{ c.subtitle }})</text>
-      {% for y, label in c.yticks %}<line class="tg-grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/>
-      <text x="{{ c.label_x }}" y="{{ y }}" text-anchor="end" dominant-baseline="middle">{{ label }}</text>{% endfor %}
-      {% for x, label in c.xticks %}<line class="tg-grid" x1="{{ x }}" x2="{{ x }}" y1="{{ c.top }}" y2="{{ c.bottom }}"/>
-      <text x="{{ x }}" y="{{ c.time_y }}" text-anchor="middle">{{ label }}</text>{% endfor %}
-      <text x="14" y="{{ c.unit_y }}" text-anchor="middle" transform="rotate(-90 14 {{ c.unit_y }})">{{ c.unit }}</text>
-      {% if c.has_data %}<path class="tg-in" d="{{ c.area }}"/><path class="tg-out" d="{{ c.line }}"/>
-      {% else %}<text class="tg-title" x="{{ c.mid_x }}" y="{{ c.unit_y }}" text-anchor="middle">No data yet</text>{% endif %}
-      <line class="tg-axis" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ c.bottom }}" y2="{{ c.bottom }}"/>
-      <line class="tg-axis" x1="{{ c.left }}" x2="{{ c.left }}" y1="{{ c.top }}" y2="{{ c.bottom }}"/>
-    </svg>
-    <table class="table table-sm mb-0 mt-2 tg-legend">
-      <thead><tr><th scope="col"><span class="visually-hidden">Direction</span></th><th scope="col">Current</th><th scope="col">Average</th><th scope="col">Maximum</th></tr></thead>
-      <tbody>
-        <tr><th scope="row"><span class="tg-swatch tg-swatch-in" aria-hidden="true"></span> Inbound</th><td class="mono">{{ c.legend.inbound.current }}</td><td class="mono">{{ c.legend.inbound.average }}</td><td class="mono">{{ c.legend.inbound.maximum }}</td></tr>
-        <tr><th scope="row"><span class="tg-swatch tg-swatch-out" aria-hidden="true"></span> Outbound</th><td class="mono">{{ c.legend.outbound.current }}</td><td class="mono">{{ c.legend.outbound.average }}</td><td class="mono">{{ c.legend.outbound.maximum }}</td></tr>
-      </tbody>
-    </table>
+    {% include "nms/_traffic_chart.html" %}
   </div>
 </div>
 {% endfor %}

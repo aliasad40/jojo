@@ -5,14 +5,14 @@
 <div id="nms-live" hx-get="{{ request.path }}" hx-trigger="every 60s" hx-select="#nms-live" hx-swap="outerHTML"
      hx-headers='{"X-Icpanel-Poll": "1"}'>
   <div class="row g-3 mb-4">
-    {% for nas, m in routers %}
-    <div class="col-12 col-md-6 col-xl-4">
+    {% for nas, m, charts in routers %}
+    <div class="col-12">
       <div class="card h-100 border-{% if m and m.reachable %}success{% else %}danger{% endif %}">
         <div class="card-header d-flex justify-content-between">
           <a href="{% url 'nms:router' nas.pk %}" class="fw-semibold">{{ nas.name }}</a>
           <span class="badge text-bg-{% if m and m.reachable %}success">Up{% else %}danger">Down{% endif %}</span>
         </div>
-        <div class="card-body small">
+        <div class="card-body small"><div class="row g-3"><div class="col-12 col-lg-4">
           {% if m %}
           <dl class="row mb-0">
             <dt class="col-5">IP</dt><dd class="col-7">{{ nas.ip }}</dd>
@@ -28,6 +28,16 @@
           <div class="text-body-secondary mt-2">Checked {{ m.checked_at|date:"d M H:i" }}</div>
           {% else %}<span class="text-body-secondary">No data yet.</span>{% endif %}
         </div>
+        <div class="col-12 col-lg-8">
+          {% for graph, c in charts %}
+          <div class="mb-3"><a class="fw-semibold" href="{% url 'nms:traffic' graph.pk %}">{{ graph.interface }}</a>
+            <span class="text-body-secondary">· {{ c.subtitle }}, last 24 hours</span>
+            {% include "nms/_traffic_chart.html" %}</div>
+          {% empty %}
+          <p class="text-body-secondary mb-0"><i class="bi bi-graph-up" aria-hidden="true"></i> No traffic graph yet.
+            <a href="{% url 'nms:router' nas.pk %}">Add one</a> for an interface (uplink, for example).</p>
+          {% endfor %}
+        </div></div></div>
       </div>
     </div>
     {% empty %}
