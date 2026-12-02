@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import secrets
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -11,7 +13,7 @@ from django.contrib.auth.models import Group
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import ProtectedError, Q
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -22,6 +24,7 @@ from billing.models import InvoiceItemType
 from compliance.models import PortAppMap
 from core.audit import audit, snapshot
 from core.forms import (
+    UPLOADED,
     AreaForm,
     CityForm,
     CompanyForm,
@@ -29,6 +32,7 @@ from core.forms import (
     NotificationsForm,
     OffsiteForm,
     PortAppMapForm,
+    RestoreForm,
     StaffProfileForm,
     TaxBillingForm,
     TaxItemForm,
@@ -37,7 +41,7 @@ from core.forms import (
     UserPasswordForm,
 )
 from core.models import THEMES, AuditLog, SiteSettings, StaffProfile
-from core.roles import ADMIN, ALL_ROLES, role_required
+from core.roles import ADMIN, ALL_ROLES, has_role, role_required
 from core.utils import SERVICES, client_ip, run_nas_sync, service_control, service_states
 from customers.models import Area, City, District
 from customers.services import fill_district
@@ -246,6 +250,79 @@ def backup_download(request, name):
     # nginx sends the file (location /protected-backups/, internal): no gunicorn timeout on multi-GB files.
     return HttpResponse(headers={**headers, "X-Accel-Redirect": f"/protected-backups/{name}",
                                  "Content-Type": "application/octet-stream"})
+
+
+def _save_restore_upload(form):
+    """Write the key (and an uploaded backup) into the upload dir under random names. Returns (backup, key) names."""
+    upload_dir = Path(settings.ICPANEL_RESTORE_UPLOAD_DIR)
+    upload_dir.mkdir(mode=0o700, exist_ok=True)
+    token = secrets.token_hex(16)
+    key_name = f"key-{token}.txt"
+    fd = os.open(upload_dir / key_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(form.cleaned_data["key_file"])
+    backup = form.cleaned_data["source"]
+    if backup == UPLOADED:
+        backup = f"upload-{token}.tar.age"
+        upload, dest = form.cleaned_data["backup_file"], upload_dir / backup
+        temp = getattr(upload, "temporary_file_path", None)
+        if temp and Path(temp()).parent == upload_dir:
+            os.replace(temp(), dest)  # already on disk in this directory: a rename, not a multi-GB copy
+            os.chmod(dest, 0o600)
+        else:
+            with open(dest, "xb") as fh:
+                for chunk in upload.chunks():
+                    fh.write(chunk)
+    return backup, key_name
+
+
+@role_required(ADMIN)
+def backup_restore(request):
+    backups = backup_files()
+    form = RestoreForm(request.POST or None, request.FILES or None, user=request.user, backups=backups)
+    if request.method == "POST" and form.is_valid():
+        backup, key_name = _save_restore_upload(form)
+        # Written before the restore, so it is in the safety backup; restore_note records it in the restored database.
+        audit(request, "backup.restore_start", after={"file": backup})
+        ok, out = service_control("restore", backup, key_name, request.user.get_username())
+        if ok:
+            return redirect("core:backup_restore_progress")
+        for name in (key_name, backup if backup.startswith("upload-") else None):
+            if name:
+                (Path(settings.ICPANEL_RESTORE_UPLOAD_DIR) / name).unlink(missing_ok=True)
+        messages.error(request, out)
+    return render(request, "core/form.html", {
+        "form": form, "title": "Restore from a backup", "icon": "bi-database-up", "submit": "Restore",
+        "back": reverse("core:settings") + "?tab=backup",
+        "subtitle": "Replaces the whole database, the settings, the logo and the CNIC pictures with the backup's. "
+                    "A backup of the current state is made first. Everyone is logged out; afterwards log in with "
+                    "the accounts from the backup. This server keeps its own address, certificate and database "
+                    "password. NAT logs (Annex-A) are not part of a backup. Uploads up to 5 GB; for a larger file "
+                    "copy it to /var/backups/icpanel/ (WinSCP) and pick it in the list."})
+
+
+@role_required(ADMIN)
+def backup_restore_progress(request):
+    return render(request, "core/restore_progress.html")
+
+
+def restore_upload_auth(request):
+    """nginx auth_request for the restore URL: a POST (up to 5 GB) is read only for an Admin session.
+
+    Without it nginx buffers the whole body to disk before Django sees the request, for anyone.
+    """
+    if request.headers.get("X-Original-Method") != "POST" or has_role(request.user, ADMIN):
+        return HttpResponse(status=204)
+    return HttpResponse(status=403)
+
+
+def restore_state(request):
+    """{"state": none|running|done|failed, "step": text}. No login and no database: the restore replaces both."""
+    try:
+        state, _, step = settings.ICPANEL_RESTORE_STATE.read_text().strip().partition(" ")
+    except OSError:
+        state, step = "none", ""
+    return JsonResponse({"state": state if state in ("running", "done", "failed") else "none", "step": step[:200]})
 
 
 @role_required(ADMIN)

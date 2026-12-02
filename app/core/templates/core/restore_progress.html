@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Restore{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <h1 class="page-title"><i class="bi bi-database-up" aria-hidden="true"></i> Restoring the backup</h1>
+  <p class="page-sub">Keep this page open. The panel stops for a few minutes while the database is replaced.</p>
+</div></div>
+<div class="panel-card"><div class="panel-card-body">
+  <div class="d-flex align-items-center gap-3" role="status" aria-live="polite">
+    <div class="spinner-border text-primary" id="restore-spin" aria-hidden="true"></div>
+    <div><div class="fw-semibold" id="restore-state">Starting…</div><div class="small text-body-secondary" id="restore-step"></div></div>
+  </div>
+  <a class="btn btn-primary mt-3 d-none" id="restore-login" href="{% url 'core:login' %}">Log in</a>
+</div></div>
+<script>
+(function () {
+  "use strict";
+  var url = "{% url 'core:restore_state' %}";
+  var title = {running: "Restore running", done: "Restore finished", failed: "Restore failed", none: "No restore is running"};
+  function show(state, step) {
+    document.getElementById("restore-state").textContent = title[state] || state;
+    document.getElementById("restore-step").textContent = step;
+    var over = state !== "running";
+    document.getElementById("restore-spin").classList.toggle("d-none", over);
+    document.getElementById("restore-login").classList.toggle("d-none", state !== "done");
+    return over;
+  }
+  function poll() {
+    fetch(url, {cache: "no-store", credentials: "same-origin"})
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { if (!show(d.state, d.step)) setTimeout(poll, 3000); })
+      .catch(function () { show("running", "The panel is restarting…"); setTimeout(poll, 3000); });
+  }
+  poll();
+})();
+</script>
+{% endblock %}

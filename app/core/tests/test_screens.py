@@ -632,3 +632,90 @@ def test_backup_list_download_and_backup_now(admin_client, settings, tmp_path):
         resp = admin_client.post(reverse("core:backup_now"))
     run.assert_called_once_with("backup")
     assert resp.url.endswith("?tab=backup") and AuditLog.objects.filter(action="backup.start").exists()
+
+
+KEY = b"# created: 2026-12-01\n# public key: age1xyz\nAGE-SECRET-KEY-1" + b"Q" * 58 + b"\n"
+
+
+@pytest.fixture
+def restore_dirs(settings, tmp_path):
+    settings.ICPANEL_BACKUP_DIR = tmp_path / "backups"
+    settings.ICPANEL_RESTORE_UPLOAD_DIR = tmp_path / "upload"
+    settings.ICPANEL_RESTORE_STATE = tmp_path / "state"
+    settings.ICPANEL_BACKUP_DIR.mkdir()
+    (settings.ICPANEL_BACKUP_DIR / "icpanel-20261202-0200.tar.age").write_bytes(b"age-encryption.org/v1\nx")
+    return settings
+
+
+def restore_post(client, **extra):
+    data = {"source": "icpanel-20261202-0200.tar.age", "password": "Str0ng-pass-123", "confirm": "RESTORE",
+            "key_file": SimpleUploadedFile("icpanel-backup-key.txt", KEY), **extra}
+    return client.post(reverse("core:backup_restore"), data)
+
+
+@pytest.mark.django_db
+def test_restore_checks_before_starting(admin_client, restore_dirs):
+    with mock.patch.object(core_views, "service_control") as run:
+        errors = restore_post(admin_client, password="wrong", confirm="restore").context["form"].errors
+        assert "Wrong password." in errors["password"] and "Type RESTORE in capitals." in errors["confirm"]
+        errors = restore_post(admin_client, key_file=SimpleUploadedFile("k.txt", b"hello")).context["form"].errors
+        assert "not an age private key" in errors["key_file"][0]
+        errors = restore_post(admin_client, source="upload",
+                              backup_file=SimpleUploadedFile("b.tar.age", b"PK\x03\x04zip")).context["form"].errors
+        assert "not an encrypted icpanel backup" in errors["backup_file"][0]
+        assert restore_post(admin_client, source="../../etc/passwd").context["form"].errors["source"]
+    run.assert_not_called()
+    operator = Client()
+    operator.force_login(make_user("op4", OPERATOR))
+    assert operator.get(reverse("core:backup_restore")).status_code == 403
+
+
+@pytest.mark.django_db
+def test_restore_starts_helper_with_saved_key(admin_client, restore_dirs):
+    upload_dir = restore_dirs.ICPANEL_RESTORE_UPLOAD_DIR
+    with mock.patch.object(core_views, "service_control", return_value=(True, "restore started")) as run:
+        resp = restore_post(admin_client)
+    assert resp.url == reverse("core:backup_restore_progress")
+    action, backup, key_name, user = run.call_args.args
+    assert (action, backup, user) == ("restore", "icpanel-20261202-0200.tar.age", "boss")
+    assert (upload_dir / key_name).read_bytes() == KEY
+    assert AuditLog.objects.get(action="backup.restore_start").after == {"file": backup}
+
+    with mock.patch.object(core_views, "service_control", return_value=(True, "restore started")) as run:
+        restore_post(admin_client, source="upload",
+                     backup_file=SimpleUploadedFile("old.tar.age", b"age-encryption.org/v1\nsecret"))
+    backup = run.call_args.args[1]
+    assert backup.startswith("upload-") and (upload_dir / backup).read_bytes() == b"age-encryption.org/v1\nsecret"
+
+    with mock.patch.object(core_views, "service_control", return_value=(False, "a restore is already running")):
+        before = set(upload_dir.iterdir())
+        body = restore_post(admin_client, source="upload",
+                            backup_file=SimpleUploadedFile("b.tar.age", b"age-encryption.org/v1\n")).content.decode()
+    assert "a restore is already running" in body and set(upload_dir.iterdir()) == before  # its files removed
+
+
+@pytest.mark.django_db
+def test_restore_state_needs_no_login(client, restore_dirs):
+    url = reverse("core:restore_state")
+    assert client.get(url).json() == {"state": "none", "step": ""}
+    restore_dirs.ICPANEL_RESTORE_STATE.write_text("running Restoring the database\n")
+    assert client.get(url).json() == {"state": "running", "step": "Restoring the database"}
+    restore_dirs.ICPANEL_RESTORE_STATE.write_text("<script> x\n")
+    assert client.get(url).json()["state"] == "none"
+
+
+@pytest.mark.django_db
+def test_restore_upload_auth_lets_only_admin_post(client, admin):
+    url = reverse("core:restore_upload_auth")
+    assert client.get(url, headers={"X-Original-Method": "POST"}).status_code == 403
+    assert client.get(url, headers={"X-Original-Method": "GET"}).status_code == 204  # Django sends it to login
+    client.force_login(admin)
+    assert client.get(url, headers={"X-Original-Method": "POST"}).status_code == 204
+
+
+@pytest.mark.django_db
+def test_restore_note_writes_audit_row(admin):
+    call_command("restore_note", "--file", "icpanel-20261202-0200.tar.age", "--user", "boss")
+    call_command("restore_note", "--file", "upload-x.tar.age", "--user", "gone-user")
+    rows = AuditLog.objects.filter(action="backup.restore").order_by("pk")
+    assert [(r.user, r.username) for r in rows] == [(admin, "boss"), (None, "gone-user")]

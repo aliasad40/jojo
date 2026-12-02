@@ -370,3 +370,57 @@ class TaxItemForm(BootstrapMixin, forms.ModelForm):
         if not re.fullmatch(r"[A-Z][A-Z0-9]{1,9}", code):
             raise ValidationError("Use 2-10 letters or digits, starting with a letter.")
         return code
+
+
+AGE_MAGIC = b"age-encryption.org/v1"
+UPLOADED = "upload"
+
+
+class RestoreForm(BootstrapMixin, forms.Form):
+    """Settings > Backup > Restore. Replaces the whole database, so it asks for the password and RESTORE."""
+
+    source = forms.ChoiceField(label="Backup to restore")
+    backup_file = forms.FileField(label="Backup file (.tar.age)", required=False,
+                                  help_text="Only when restoring a file from your computer.")
+    key_file = forms.FileField(label="Backup key (icpanel-backup-key.txt)",
+                               help_text="Used for this restore only and deleted afterwards; never stored.")
+    password = forms.CharField(label="Your password",
+                               widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    confirm = forms.CharField(label="Type RESTORE to confirm", max_length=10)
+
+    def __init__(self, *args, user, backups, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.fields["source"].choices = [(UPLOADED, "A file from my computer (upload below)")] + [
+            (name, f"{name} ({made:%d %b %Y %H:%M})") for name, _size, made in backups]
+
+    def clean_password(self):
+        if not self.user.check_password(self.cleaned_data["password"]):
+            raise ValidationError("Wrong password.")
+        return ""
+
+    def clean_confirm(self):
+        if self.cleaned_data["confirm"].strip() != "RESTORE":
+            raise ValidationError("Type RESTORE in capitals.")
+        return "RESTORE"
+
+    def clean_key_file(self):
+        upload = self.cleaned_data["key_file"]
+        data = upload.read(8193)
+        lines = [line.strip() for line in data.decode("ascii", "replace").splitlines()]
+        if len(data) > 8192 or not any(line.startswith("AGE-SECRET-KEY-1") for line in lines):
+            raise ValidationError("This is not an age private key (a line starting AGE-SECRET-KEY-1 is expected).")
+        return data
+
+    def clean(self):
+        data = super().clean()
+        upload = data.get("backup_file")
+        if data.get("source") == UPLOADED:
+            if not upload:
+                self.add_error("backup_file", "Choose the backup file to upload.")
+            else:
+                upload.seek(0)
+                if upload.read(len(AGE_MAGIC)) != AGE_MAGIC:
+                    self.add_error("backup_file", "This is not an encrypted icpanel backup (.tar.age).")
+                upload.seek(0)
+        return data

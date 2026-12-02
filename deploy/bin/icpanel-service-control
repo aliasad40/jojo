@@ -5,6 +5,11 @@
 #   icpanel-service-control reboot          reboot in 1 minute (shutdown -r +1)
 #   icpanel-service-control cancel-reboot   cancel a scheduled reboot (shutdown -c)
 #   icpanel-service-control backup          start icpanel-backup.service now (Settings > Backup)
+#   icpanel-service-control restore <backup> <key> <panel-user>
+#                                           start installer/restore.sh --yes in the transient unit icpanel-restore.
+#                                           <backup>: a name in /var/backups/icpanel or upload-<hex>.tar.age in the
+#                                           panel's upload dir; <key>: key-<hex>.txt there. Uploads are moved into
+#                                           a root-only dir before use, so the panel cannot swap them afterwards.
 # The panel runs it as: sudo -n /usr/local/sbin/icpanel-service-control <args>. sudoers allows any arguments,
 # so this script is the validation: a key is looked up in UNITS and only the mapped unit name reaches
 # systemctl; there is no shell eval. Every call is logged to syslog (tag icpanel-service-control).
@@ -39,7 +44,7 @@ audit() {
 fail() { printf 'icpanel-service-control: %s\n' "$1" >&2; exit "${2:-1}"; }  # MESSAGE [EXIT_CODE]
 
 usage() {
-  printf 'Usage: icpanel-service-control restart <key> | status | reboot | cancel-reboot | backup\nKeys: %s\n' \
+  printf 'Usage: icpanel-service-control restart <key> | status | reboot | cancel-reboot | backup | restore <backup> <key> <user>\nKeys: %s\n' \
     "${KEYS[*]}" >&2
   exit 64
 }
@@ -74,6 +79,64 @@ restart() {
   fi
 }
 
+readonly BACKUP_DIR=/var/backups/icpanel
+readonly UPLOAD_DIR=/var/lib/icpanel/restore-upload   # written by the panel (user icpanel)
+readonly STAGE_DIR=/var/lib/icpanel-restore           # root only: an uploaded backup (too big for tmpfs)
+readonly KEY_DIR=/run/icpanel-restore                 # root only, tmpfs: the key never outlives a reboot
+STAGED=()                                             # removed again if the restore does not start
+
+# Move a panel upload into DIR and print its new path. After the move the panel cannot rename or replace it;
+# a symlink or a file the panel does not own is refused (protected_hardlinks stops links to others' files).
+# The content is not trusted either way: restore.sh checks what it decrypts.
+stage_upload() {
+  local name=$1 dir=$2 dest
+  dest="${dir}/${name}"
+  mv -fT -- "${UPLOAD_DIR}/${name}" "${dest}" || fail "upload ${name} not found" 66
+  if [[ -L ${dest} || ! -f ${dest} || $(stat -c %U -- "${dest}") != icpanel ]]; then
+    rm -f -- "${dest}"
+    fail "upload ${name} is not a plain file from the panel" 65
+  fi
+  printf '%s' "${dest}"
+}
+
+restore() {
+  local backup=$1 key=$2 user=$3 backup_path key_path state
+  [[ ${key} =~ ^key-[0-9a-f]{32}\.txt$ ]] || fail "bad key name" 64
+  [[ ${user} =~ ^[A-Za-z0-9@.+_-]{1,150}$ ]] || fail "bad user name" 64
+  need_root
+  # A running oneshot is "activating", which is-active does not count.
+  state=$(systemctl show -p ActiveState --value icpanel-restore.service)
+  [[ ${state} == inactive || ${state} == failed ]] || fail "a restore is already running" 75
+  # No restore runs: anything still staged was left by one cut short by a crash.
+  install -d -m 0700 -o root -g root "${STAGE_DIR}" "${KEY_DIR}"
+  find "${STAGE_DIR}" "${KEY_DIR}" -mindepth 1 -delete
+  trap 'rm -f -- "${STAGED[@]}"' EXIT
+  if [[ ${backup} =~ ^icpanel-[0-9]{8}-[0-9]{4}\.tar\.age$ ]]; then
+    backup_path="${BACKUP_DIR}/${backup}"
+    [[ -f ${backup_path} && ! -L ${backup_path} ]] || fail "backup ${backup} not found" 66
+  elif [[ ${backup} =~ ^upload-[0-9a-f]{32}\.tar\.age$ ]]; then
+    backup_path=$(stage_upload "${backup}" "${STAGE_DIR}")
+    STAGED+=("${backup_path}")
+  else
+    fail "bad backup name" 64
+  fi
+  key_path=$(stage_upload "${key}" "${KEY_DIR}")
+  STAGED+=("${key_path}")
+  printf 'running Starting the restore\n' > /run/icpanel-restore.state
+  chmod 0644 /run/icpanel-restore.state
+  # Its own unit: the restore stops icpanel-web, which is the caller. The key (and an uploaded backup) is
+  # deleted when it ends, success or not.
+  # --no-block: a oneshot's start job lasts the whole restore; the panel must get its answer now.
+  systemd-run --unit=icpanel-restore --collect --quiet --no-block --property=Type=oneshot \
+    --property=ExecStopPost="/bin/rm -f -- ${STAGED[*]}" \
+    /opt/icpanel/installer/restore.sh --yes --panel-user "${user}" "${backup_path}" "${key_path}" || {
+    printf 'failed Could not start the restore (journalctl -t icpanel-service-control)\n' > /run/icpanel-restore.state
+    fail "systemd-run failed"
+  }
+  STAGED=()  # the unit removes them now
+  printf 'restore started\n'
+}
+
 main() {
   audit "$@"
   case "${1:-} $#" in
@@ -90,6 +153,7 @@ main() {
       systemctl start --no-block icpanel-backup.service
       printf 'backup started\n'
       ;;
+    "restore 4") restore "$2" "$3" "$4" ;;
     "cancel-reboot 1")
       need_root
       shutdown -c
