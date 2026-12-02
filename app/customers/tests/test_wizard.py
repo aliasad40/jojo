@@ -306,3 +306,24 @@ def test_purge_drafts_removes_old_drafts_and_orphan_files(media):
     assert not Customer.objects.filter(pk=old.pk).exists() and Customer.objects.filter(pk=fresh.pk).exists()
     assert not old_file.exists() and not orphan.exists() and (media / fresh.cnic_front.name).exists()
     assert AuditLog.objects.filter(action="customer.draft_purge").exists()
+
+
+def test_address_form_district_and_city_defaults(site, city):
+    from customers.forms import AddressForm
+    from customers.models import District
+
+    form = AddressForm(instance=Customer())
+    assert not form.fields["district"].required  # no districts yet: nothing to choose
+    lahore = District.objects.create(name="Lahore")
+    site.city = city
+    site.save()
+    form = AddressForm(instance=Customer())
+    assert form.fields["district"].disabled and form.initial["district"] == lahore.pk  # the only one, fixed
+    assert form.initial["city"] == city.pk  # company's city
+    fsd = District.objects.create(name="Faisalabad")
+    site.district = fsd
+    site.save()
+    form = AddressForm(instance=Customer())
+    assert not form.fields["district"].disabled and form.fields["district"].required
+    assert form.initial["district"] == fsd.pk  # several: a list, company's district selected
+    assert Customer().country == "Pakistan"

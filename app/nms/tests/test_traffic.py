@@ -92,6 +92,16 @@ def test_bucket_average_max_and_rollups(graph):
         assert (p.rx_avg, p.rx_max, p.samples, p.tx_max) == (2 * MB, 3 * MB, 3, 0)
 
 
+def test_day_bucket_starts_at_karachi_midnight():
+    # 2026-12-01 20:30 UTC is 01:30 on 2 Dec in Karachi (UTC+5): the day bucket is 2 Dec 00:00 PKT
+    assert traffic.bucket_start(datetime(2026, 12, 1, 20, 30, tzinfo=UTC), 86400) == datetime(2026, 12, 1, 19, 0,
+                                                                                             tzinfo=UTC)
+    assert traffic.bucket_start(datetime(2026, 12, 1, 18, 59, tzinfo=UTC), 86400) == datetime(2026, 11, 30, 19, 0,
+                                                                                             tzinfo=UTC)
+    assert traffic.bucket_start(datetime(2026, 12, 1, 20, 30, tzinfo=UTC), 7200) == datetime(2026, 12, 1, 20, 0,
+                                                                                            tzinfo=UTC)
+
+
 def test_retention_cutoffs(graph):
     now = T0
     keep, drop = [], []

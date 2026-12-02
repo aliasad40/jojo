@@ -1,5 +1,6 @@
 import ipaddress
 import re
+from decimal import Decimal
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -7,10 +8,11 @@ from django.contrib.auth.forms import SetPasswordForm, UserCreationForm
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 
+from billing.models import InvoiceItemType
 from compliance.models import PortAppMap
 from core.models import DISCORD_WEBHOOK_RE, SiteSettings, StaffProfile, default_alert_rules
 from core.roles import ALL_ROLES
-from customers.models import Area, City, Customer
+from customers.models import Area, City, Customer, District
 from customers.validators import validate_cnic, validate_mobile
 
 ROLE_CHOICES = [(r, r) for r in ALL_ROLES]
@@ -45,11 +47,13 @@ class CompanyForm(BootstrapMixin, forms.ModelForm):
         model = SiteSettings
         fields = [
             "company_name", "short_code", "logo", "login_background", "ntn", "strn",
-            "prov_tax_authority", "prov_tax_reg_no", "address", "phone", "email",
+            "prov_tax_authority", "prov_tax_reg_no", "address", "phone", "email", "city", "district",
         ]  # fmt: skip
         widgets = {"address": forms.Textarea(attrs={"rows": 3})}
         help_texts = {
             "short_code": "2 to 6 lowercase letters, used in PPPoE usernames.",
+            "city": "Selected by default for new customers.",
+            "district": "Every customer's district (Annex-B). Customers with no district get this one on save.",
             "logo": "PNG or JPEG, 1 MB max.",
             "login_background": "Picture behind the login box. PNG or JPEG, 3 MB max. A dark shade is added on top.",
         }
@@ -206,9 +210,14 @@ class OffsiteForm(BootstrapMixin, forms.ModelForm):
             if not line:
                 continue
             try:
-                nets.append(ipaddress.ip_network(line))  # strict: host bits must be zero
+                net = ipaddress.ip_network(line)  # strict: host bits must be zero
             except ValueError:
                 bad.append(line)
+                continue
+            if net.version != 4:  # the firewall helper applies IPv4 only; an IPv6-only list would leave 22/443 open
+                bad.append(f"{line} (IPv6 is not supported)")
+                continue
+            nets.append(net)
         if bad:
             raise ValidationError(f"Not a valid IP address or network: {', '.join(bad)}")
         if nets:
@@ -242,6 +251,12 @@ class CityForm(BootstrapMixin, forms.ModelForm):
         if not re.fullmatch(r"[A-Z]{2,5}", value):
             raise ValidationError("Use 2 to 5 letters.")
         return value
+
+
+class DistrictForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = District
+        fields = ["name"]
 
 
 class AreaForm(BootstrapMixin, forms.ModelForm):
@@ -296,7 +311,7 @@ class StaffProfileForm(BootstrapMixin, forms.ModelForm):
             "shift_start": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
             "shift_end": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
         }
-        help_texts = {"mobile": "e.g. 03001234567", "cnic": "13 digits, dashes optional",
+        help_texts = {"mobile": "e.g. 03001234567", "cnic": "13 digits; dashes are added as you type",
                       "shift_end": "Earlier than the start means the shift ends the next day (night shift)."}
 
     def clean_mobile(self):
@@ -312,3 +327,46 @@ class StaffProfileForm(BootstrapMixin, forms.ModelForm):
         if bool(data.get("shift_start")) != bool(data.get("shift_end")):
             raise ValidationError("Give both shift start and shift end, or neither.")
         return data
+
+
+class PercentField(forms.DecimalField):
+    """Shows and accepts a rate as a percentage (19.5) while the model stores a fraction (0.1950)."""
+
+    def __init__(self, **kwargs):
+        super().__init__(min_value=Decimal("0"), max_value=Decimal("100"), max_digits=7, decimal_places=4,
+                         widget=forms.NumberInput(attrs={"step": "0.01", "inputmode": "decimal"}), **kwargs)
+
+    def prepare_value(self, value):
+        return value * 100 if isinstance(value, Decimal) else value
+
+    def clean(self, value):
+        percent = super().clean(value)
+        return None if percent is None else (percent / 100).quantize(Decimal("0.0001"))
+
+
+class TaxItemForm(BootstrapMixin, forms.ModelForm):
+    """Tax rates per invoice item type. A change applies to new invoices only: issued lines keep their rates."""
+
+    prov_tax_rate = PercentField(label="Provincial sales tax %", help_text="e.g. 19.5 for PRA on internet")
+    fbr_gst_rate = PercentField(label="FBR sales tax (GST) %", help_text="e.g. 18 on hardware sales")
+    adv_tax_rate = PercentField(label="Advance income tax s.236 %", help_text="e.g. 15")
+
+    class Meta:
+        model = InvoiceItemType
+        fields = ["code", "name", "prov_tax_rate", "fbr_gst_rate", "adv_tax_rate", "adv_tax_on_prov", "recurring",
+                  "sort_order"]
+        labels = {"adv_tax_on_prov": "Advance tax on base + provincial tax",
+                  "recurring": "Charged every period", "sort_order": "Order on the invoice"}
+        help_texts = {"code": "Short code, e.g. PKG; cannot change after it is created",
+                      "sort_order": "Lower numbers print first (one-time charges 10-50, monthly 60-90)"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance.pk:
+            self.fields["code"].disabled = True
+
+    def clean_code(self):
+        code = self.cleaned_data["code"].strip().upper()
+        if not re.fullmatch(r"[A-Z][A-Z0-9]{1,9}", code):
+            raise ValidationError("Use 2-10 letters or digits, starting with a letter.")
+        return code

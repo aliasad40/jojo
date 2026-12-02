@@ -2,7 +2,8 @@
 # Remove icpanel. By default the app and the Alog services go and the data stays: database, /etc/icpanel,
 # flows, syslog, archive, integrity manifest, backups, and Alog's ClickHouse NAT logs, config and archive.
 #   --purge  also deletes all of that. Refused unless an Archive Export covering the retention window
-#            exists (or --i-understand-compliance-loss is given), plus a typed confirmation.
+#            exists (or --i-understand-compliance-loss is given), a typed confirmation that Alog's NAT-log
+#            archive was copied off the server, and a final typed confirmation.
 # Packages and ufw rules are left in place (removing the SSH rule could lock you out).
 set -Eeuo pipefail
 
@@ -46,6 +47,10 @@ check_purge_allowed() {
   else
     die "No Archive Export covering the last 400 days in ${ARCHIVE_DIR}. Run Compliance > Archive Export and copy it off the server, or pass --i-understand-compliance-loss."
   fi
+  # The Archive Export covers the panel's data; the ClickHouse NAT logs live only in Alog's monthly archive.
+  warn "--purge drops the ClickHouse NAT logs (network_logs) and deletes Alog's archive ${ALOG_BACKUP_DIR}/archive."
+  read -r -p "Type ALOG ARCHIVE COPIED once that archive is copied OFF this server: " answer
+  [[ ${answer} == "ALOG ARCHIVE COPIED" ]] || die "Aborted: copy ${ALOG_BACKUP_DIR}/archive off the server first"
   read -r -p "Type DELETE ALL DATA to delete the database, logs, flows, backups and settings: " answer
   [[ ${answer} == "DELETE ALL DATA" ]] || die "Aborted"
 }
@@ -56,6 +61,7 @@ remove_app() {
   # shellcheck disable=SC2086  # unit names have no spaces
   [[ -z ${units} ]] || systemctl disable --now ${units}
   rm -f /etc/systemd/system/icpanel-*
+  rm -f /etc/systemd/system/freeradius.service.d/icpanel.conf
   systemctl daemon-reload
 
   rm -f /etc/nginx/sites-enabled/icpanel /etc/nginx/sites-available/icpanel
@@ -84,7 +90,8 @@ remove_alog() {
   units=$(systemctl list-unit-files --plain --no-legend 'network-log-server-*' | awk '{print $1}' || true)
   # shellcheck disable=SC2086  # unit names have no spaces
   [[ -z ${units} ]] || systemctl disable --now ${units}
-  rm -f /etc/systemd/system/network-log-server-*
+  # Units and our OnFailure= drop-in directories (network-log-server-*.service.d).
+  rm -rf /etc/systemd/system/network-log-server-*
   systemctl daemon-reload
   rm -rf "${ALOG_HOME}"
   rm -f "${NLS_ADMIN}"

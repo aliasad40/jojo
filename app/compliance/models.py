@@ -34,3 +34,11 @@ class ArchiveJob(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class RadAcctExport(models.Model):
+    """radacct rows already written to a manifested radacct-<day>.csv, so each closed row is exported exactly once,
+    also when it is closed later with a back-dated acctstoptime (NAS reboot, late Accounting-Stop)."""
+
+    radacctid = models.BigIntegerField(primary_key=True)  # no FK: radacct rows are deleted by retention
+    day = models.DateField(db_index=True)  # the CSV the row went to

@@ -98,7 +98,7 @@ def build_archive(job):
         ).order_by("radacctid")
         _add_text(tar, "radacct.csv", lambda fh: write_radacct_csv(fh, sessions))
         register = ([c.annex_b_snapshot()[k] for k, _ in ANNEX_B_COLUMNS]
-                    for c in registered_customers().select_related("area", "city").iterator())
+                    for c in registered_customers().select_related("area", "city", "district").iterator())
         _add_text(tar, "customers-annex-b.csv",
                   lambda fh: write_csv(fh, [label for _, label in ANNEX_B_COLUMNS], register))
         versions = list(CustomerVersion.objects.values(

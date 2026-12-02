@@ -1,0 +1,19 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel health check (daily 06:00, root)
+Wants=postgresql.service
+After=network-online.target postgresql.service
+OnFailure=icpanel-alert@%n.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+# Exits 1 when any check FAILs; OnFailure= then raises the "Job failed" alert. Output: journalctl -u icpanel-health
+ExecStart=/opt/icpanel/installer/healthcheck.sh
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+ProtectSystem=full
+# read-only, not yes: the check warns while /root/icpanel-backup-key.txt is still on the server.
+ProtectHome=read-only
+PrivateTmp=yes

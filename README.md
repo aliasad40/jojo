@@ -37,16 +37,16 @@ At the end the installer prints the panel URL, the admin user and:
 - `/root/icpanel-backup-key.txt`: the only key that can decrypt backups. Copy it off the server and delete it there.
 - The off-site SSH public key, for the server named in Settings > Off-site sync.
 
-The install also sets up the Alog NAT log server (vendor/alog): ClickHouse and Redis on loopback, and Alog's receiver (UDP/TCP 514, keeps only firewall lines with a NAT translation), worker and maintenance timer, which store Annex-A NAT logs in ClickHouse for 14 months and export a monthly archive to `/var/backups/network-log-server/archive`. Routers send topic `firewall` to UDP 514 and `system,ppp` to UDP 5140 (rsyslog, Router Logs). `sudo nls-admin status` shows its rows and disk use. ClickHouse data is not in the nightly backup (too large); copy Alog's monthly archive off the server.
+The install also sets up the Alog NAT log server (vendor/alog): ClickHouse and Redis on loopback, and Alog's receiver (UDP/TCP 514, keeps only firewall lines with a NAT translation), worker and maintenance timer, which store Annex-A NAT logs in ClickHouse for 14 months and export a monthly archive to `/var/backups/network-log-server/archive`. Routers send topic `firewall` to UDP 514 and `system,ppp` to UDP 5140 (rsyslog, Router Logs). `sudo nls-admin status` shows its rows and disk use. ClickHouse data is not in the nightly backup (too large); the off-site sync copies Alog's monthly archive, or copy it off the server yourself. Redis requires a password (`NLS_REDIS_PASSWORD` in `/etc/network-log-server/.env`; use `sudo env REDISCLI_AUTH=... redis-cli`). The nfcapd flow collector stays disabled until the first router is added.
 
 Re-running `install.sh` repairs the install and never replaces existing secrets or keys.
 
 | Task | Command |
 | --- | --- |
 | Update to a new release | `sudo icpanel-<new>/installer/update.sh` (takes an encrypted backup first) |
-| Health check | `sudo /opt/icpanel/installer/healthcheck.sh` |
+| Health check | `sudo /opt/icpanel/installer/healthcheck.sh` (also daily 06:00 by `icpanel-health.timer`; a failure raises a panel alert) |
 | Backup now | `sudo /opt/icpanel/installer/backup.sh` (runs nightly at 02:00) |
-| Restore | `sudo /opt/icpanel/installer/restore.sh <backup.tar.age> <private key>` |
+| Restore | `sudo /opt/icpanel/installer/restore.sh <backup.tar.age> <private key>` (backs up the current state first) |
 | Uninstall (keeps data) | `sudo /opt/icpanel/installer/uninstall.sh` (`--purge` needs an Archive Export) |
 
 ## Repository layout

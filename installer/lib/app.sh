@@ -49,11 +49,14 @@ seed_app() {
 }
 
 # seed_initial has no allow-list option; an empty answer keeps whatever Settings already holds.
+# After the first install the list belongs to Settings: a re-run writes the answer only on the run that
+# created the admin, or while Settings still holds no list, so saved answers never undo a panel edit.
 write_allow_list() {
   [[ -n ${CFG[ADMIN_ALLOW_LIST]} ]] || return 0
   local lines=${CFG[ADMIN_ALLOW_LIST]//,/$'\n'}
-  psql_admin -d "${DB_NAME}" -v list="${lines}" <<'SQL'
-UPDATE core_sitesettings SET admin_allow_list = :'list';
+  psql_admin -d "${DB_NAME}" -v list="${lines}" -v force="${ADMIN_CREATED:-0}" <<'SQL'
+UPDATE core_sitesettings SET admin_allow_list = :'list'
+WHERE :force = 1 OR btrim(coalesce(admin_allow_list, '')) = '';
 SQL
 }
 

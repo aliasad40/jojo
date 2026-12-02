@@ -15,8 +15,7 @@ jobs:
 
       - name: shellcheck
         run: >-
-          shellcheck -x install.sh installer/*.sh installer/lib/*.sh
-          deploy/bin/icpanel-nas-sync deploy/bin/icpanel-manage
+          shellcheck -x install.sh installer/*.sh installer/lib/*.sh deploy/bin/*
 
       - name: shellcheck (Phase 0 lab kit, warnings and errors)
         run: shellcheck -x -S warning tools/phase0/*.sh
@@ -31,6 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
+        # Unconfirmed which major Ubuntu 26.04 ships (17 or 18); match it once known.
         image: postgres:17
         env:
           POSTGRES_USER: icpanel

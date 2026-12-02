@@ -184,11 +184,10 @@ def test_script_v6_vs_v7(nas):
     assert f'secret="{SECRET}" src-address=10.0.0.1' in v7 and 'password="apiPass123"' in v7
     assert "action add name=icpanel-alog target=remote remote=192.168.88.10 remote-port=514 src-address=10.0.0.1" in v7
     assert "action add name=icpanel target=remote remote=192.168.88.10 remote-port=5140 src-address=10.0.0.1" in v7
-    assert "/system logging add topics=firewall action=icpanel-alog" in v7
-    lines = v7.splitlines()
-    assert "/system logging add topics=firewall action=icpanel" not in lines  # firewall goes to Alog only
+    assert "do={/system logging add topics=firewall action=icpanel-alog}" in v7
+    assert "do={/system logging add topics=firewall action=icpanel}" not in v7  # firewall goes to Alog only
     for topic in ("system", "ppp"):
-        assert f"/system logging add topics={topic} action=icpanel" in lines
+        assert f"do={{/system logging add topics={topic} action=icpanel}}" in v7
     assert "icnat" in v7  # alog source keeps the two forward-chain PPP log rules
 
     v6 = Nas(name="old1", ip="10.0.0.6", routeros_version=6, radius_secret="x")
@@ -205,7 +204,37 @@ def test_script_v6_vs_v7(nas):
     nas.annex_a_source = "syslog"
     text = render_mikrotik_script(nas)
     assert "servers=192.168.88.10" in text and "icnat" in text and "traffic-flow" not in text
-    assert "/system logging add topics=firewall action=icpanel" in text.splitlines()  # file source keeps a copy
+    assert "do={/system logging add topics=firewall action=icpanel}" in text  # file source keeps a copy
+
+
+@pytest.mark.django_db
+def test_script_is_idempotent_and_safe_on_empty_filter_list(nas):
+    for source in ("alog", "ipfix"):
+        nas.annex_a_source = source
+        text = render_mikrotik_script(nas)
+        commands = [line for line in text.splitlines() if line.startswith("/")]
+        # every "add" is guarded by a find, so a second /import adds nothing
+        assert not [c for c in commands if " add " in c], commands
+        assert text.count("{") == text.count("}")
+        assert "place-before=0" not in text
+        assert ':if ([:len [/radius find comment=icpanel]] = 0) do={/radius add ' in text
+        assert "else={/radius set [/radius find comment=icpanel] " in text
+        assert ":if ([:len [/user group find name=icpanel-ro]] = 0) do={/user group add name=icpanel-ro" in text
+        assert f":if ([:len [/user find name={nas.api_user}]] = 0) do={{/user add " in text
+        assert "[:len [/system logging action find name=icpanel-alog]] = 0" in text
+    nas.annex_a_source = "alog"
+    text = render_mikrotik_script(nas)
+    for proto in ("tcp", "udp"):
+        guard = f'find where comment="icpanel: Annex-A log" and protocol={proto}]] = 0'
+        assert guard in text
+        rule = next(line for line in text.splitlines() if guard in line)
+        # non-empty list: before the first static rule; empty list: plain add (place-before would fail)
+        assert ":if ([:len [/ip firewall filter find where dynamic=no]] > 0) do={" in rule
+        assert "place-before=[:pick [/ip firewall filter find where dynamic=no] 0]} else={" in rule
+        assert rule.endswith('log-prefix=icnat comment="icpanel: Annex-A log"}}')
+    nas.annex_a_source = "ipfix"
+    assert ("[:len [/ip traffic-flow target find where dst-address=192.168.88.10 and port=2055]] = 0"
+            in render_mikrotik_script(nas))
 
 
 @pytest.mark.django_db

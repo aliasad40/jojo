@@ -17,17 +17,20 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from billing.models import InvoiceItemType
 from compliance.models import PortAppMap
 from core.audit import audit, snapshot
 from core.forms import (
     AreaForm,
     CityForm,
     CompanyForm,
+    DistrictForm,
     NotificationsForm,
     OffsiteForm,
     PortAppMapForm,
     StaffProfileForm,
     TaxBillingForm,
+    TaxItemForm,
     UserCreateForm,
     UserEditForm,
     UserPasswordForm,
@@ -35,7 +38,8 @@ from core.forms import (
 from core.models import THEMES, AuditLog, SiteSettings, StaffProfile
 from core.roles import ADMIN, ALL_ROLES, role_required
 from core.utils import SERVICES, client_ip, run_nas_sync, service_control, service_states
-from customers.models import Area, City
+from customers.models import Area, City, District
+from customers.services import fill_district
 
 ICPANEL_VERSION = "1.0.0-beta"
 
@@ -44,7 +48,8 @@ User = get_user_model()
 TABS = [
     ("company", "Company & branding"),
     ("tax", "Tax & billing"),
-    ("cities", "Cities & areas"),
+    ("taxrates", "Tax rates"),
+    ("cities", "Cities, districts & areas"),
     ("routers", "Routers"),
     ("notifications", "Notifications"),
     ("portmap", "Port-to-app map"),
@@ -55,6 +60,7 @@ TABS = [
 TAB_ICONS = {
     "company": "bi-building",
     "tax": "bi-percent",
+    "taxrates": "bi-calculator",
     "cities": "bi-geo-alt",
     "routers": "bi-router",
     "notifications": "bi-bell",
@@ -73,8 +79,10 @@ SETTINGS_FORMS = {
 # Simple CRUD lists shown inside Settings tabs: kind -> (model, form, tab)
 CRUD = {
     "city": (City, CityForm, "cities"),
+    "district": (District, DistrictForm, "cities"),
     "area": (Area, AreaForm, "cities"),
     "port": (PortAppMap, PortAppMapForm, "portmap"),
+    "taxitem": (InvoiceItemType, TaxItemForm, "taxrates"),
 }
 
 OFFSITE_STAMP = Path("/var/lib/icpanel/offsite.stamp")
@@ -128,7 +136,12 @@ def settings_view(request):
                 with transaction.atomic():
                     site = form.save()
                     audit(request, f"settings.{tab}", site, before, _settings_snapshot(site))
+                    filled = 0
+                    if tab == "company" and site.district:
+                        filled = fill_district(site.district, request.user, request=request)
                 messages.success(request, "Settings saved.")
+                if filled:
+                    messages.info(request, f"District {site.district} set on {filled} customer(s) that had none.")
                 if tab == "offsite" and "admin_allow_list" in form.changed_data:
                     ok, msg = run_nas_sync()
                     (messages.success if ok else messages.warning)(request, msg)
@@ -140,8 +153,11 @@ def settings_view(request):
         raise Http404
     if tab == "cities":
         ctx["cities"] = City.objects.prefetch_related("areas")
+        ctx["districts"] = District.objects.all()
     elif tab == "portmap":
         ctx["ports"] = PortAppMap.objects.all()
+    elif tab == "taxrates":
+        ctx["tax_items"] = InvoiceItemType.objects.order_by("sort_order", "code")
     elif tab == "backup":
         status = backup_status()
         now = timezone.now()
@@ -360,7 +376,8 @@ def user_password(request, pk):
         messages.success(request, f"Password for {user.username} changed.")
         return redirect("core:users")
     title = f"Reset password for {user.username}"
-    return _user_form(request, form, title)
+    ctx = {"form": form, "title": title, "back": reverse("core:users"), "icon": "bi-key"}
+    return render(request, "core/form.html", ctx)
 
 
 # ---- Audit log ---------------------------------------------------------------------------------------------------

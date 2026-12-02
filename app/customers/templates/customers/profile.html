@@ -37,6 +37,7 @@
       <dt>Type</dt><dd>{{ customer.type }}</dd>
       <dt>Address</dt><dd>{{ customer.address|linebreaksbr }}</dd>
       <dt>Area / City</dt><dd>{{ customer.area }}, {{ customer.city.name }}</dd>
+      <dt>District / Country</dt><dd>{{ customer.district|default:"-" }}, {{ customer.country }}</dd>
       <dt>Location</dt><dd>{{ customer.latitude }}, {{ customer.longitude }}{% if customer.maps_url %} · <a href="{{ customer.maps_url }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-geo-alt" aria-hidden="true"></i> Open in Google Maps</a>{% endif %}</dd>
       <dt>Created</dt><dd>{{ customer.created_at|date:"d-m-Y H:i" }}{% if customer.created_by %} by {{ customer.created_by }}{% endif %}</dd>
     </dl>

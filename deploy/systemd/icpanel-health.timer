@@ -1,0 +1,11 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel health check (daily 06:00, root) (timer)
+
+[Timer]
+OnCalendar=*-*-* 06:00:00
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

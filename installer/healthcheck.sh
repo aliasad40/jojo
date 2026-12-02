@@ -23,7 +23,7 @@ check_services() {
   for unit in "${units[@]}"; do
     if systemctl is-active --quiet "${unit}"; then pass "service ${unit}"; else fail "service ${unit} is not running"; fi
   done
-  for unit in expiry billing jobs integrity retention backup offsite; do
+  for unit in expiry billing jobs integrity retention backup offsite health; do
     if systemctl is-active --quiet "icpanel-${unit}.timer"; then
       pass "timer icpanel-${unit}"
     else
@@ -61,7 +61,11 @@ check_clickhouse() {
 
 check_ports() {
   local port
-  for port in 1812 1813 514 5140 2055 123; do
+  local -a udp=(1812 1813 514 5140)
+  # nfcapd (2055) runs and chrony serves NTP (123) only once a router is active (icpanel-nas-sync).
+  if grep -q 'NFCAPD_SOURCES="-n' /etc/icpanel/nfcapd.sources 2> /dev/null; then udp+=(2055); fi
+  if grep -q '^allow ' /etc/chrony/conf.d/icpanel.conf 2> /dev/null; then udp+=(123); fi
+  for port in "${udp[@]}"; do
     if [[ -n $(ss -Hlun "sport = :${port}") ]]; then pass "UDP ${port} listening"; else fail "UDP ${port} not listening"; fi
   done
   for port in 80 443 514; do

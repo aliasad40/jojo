@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}About{% endblock %}
 {% block extra_head %}<style>
   .urdu { font-family: "Jameel Noori Nastaleeq", "Jameel Noori Nastaleeq Kasheeda", "Noto Nastaliq Urdu",
@@ -51,6 +52,9 @@
             requirements, is an <strong>offence under the laws of Pakistan</strong>.</li>
           <li>Always follow the instructions, licence conditions and standard operating procedures issued by the PTA,
             and keep your records accurate and complete.</li>
+          <li><strong>Entering correct and genuine customer data is the licence holder's responsibility.</strong> If bogus
+            or fake customer data is found, the PTA may take action against the operator, including suspension or
+            cancellation of the licence.</li>
           <li>This software is a tool to help with compliance. It is not legal or tax advice. Responsibility for
             compliance remains with the licence holder; confirm tax rates and report formats with your tax consultant
             and compliance staff.</li>
@@ -91,35 +95,12 @@
 <div class="panel-card urdu" lang="ur" dir="rtl">
   <div class="panel-card-head"><span>اردو</span></div>
   <div class="panel-card-body">
-    <h2 class="h5">پی ٹی اے کمپلائنس کے لیے مفت سافٹ ویئر</h2>
-    <p>آئی ایس پی کمنسمنٹ پینل بالکل مفت ہے۔ یہ اس لیے بنایا گیا ہے تاکہ پاکستان کے انٹرنیٹ سروس فراہم کرنے والے ادارے
-      پہلے دن سے پاکستان ٹیلی کمیونیکیشن اتھارٹی (پی ٹی اے) کی کمپلائنس کی شرائط پوری کر سکیں: صارفین کا رجسٹر (اینیکس-بی)،
-      ہر کنکشن کا ریکارڈ (اینیکس-اے)، ریڈیس سیشن کا ریکارڈ، اور الیکٹرانک جرائم کی روک تھام کے قانون (پیکا) 2016 کی دفعہ 32
-      کے تحت ٹریفک ڈیٹا کو کم از کم ایک سال تک محفوظ رکھنا۔</p>
-    <p>یہ سافٹ ویئر پی ٹی اے کی کمپلائنس کی شرائط کے مطابق بنایا گیا ہے، اور کوشش کی گئی ہے کہ تمام ضروری چیزیں ایک ہی جگہ پوری ہوں۔</p>
-    <p>پی ٹی اے سے لائسنس یافتہ ہر ادارہ اسے بغیر کسی معاوضے کے انسٹال اور استعمال کر سکتا ہے۔</p>
-
-    <h2 class="h5 mt-4">پی ٹی اے کا تعارف</h2>
-    <p>پاکستان ٹیلی کمیونیکیشن اتھارٹی پاکستان میں ٹیلی کمیونیکیشن خدمات کا وفاقی ریگولیٹر ہے، جو پاکستان ٹیلی کمیونیکیشن
-      (ری آرگنائزیشن) ایکٹ 1996 کے تحت قائم ہوا۔ یہ انٹرنیٹ اور ٹیلی کام کمپنیوں کو لائسنس جاری کرتا ہے، ان کی شرائط طے کرتا ہے،
-      اور انہیں صارفین کا ریکارڈ اور کنکشن لاگز رکھنے کا پابند بناتا ہے تاکہ قانونی درخواست پر اتھارٹی اور قانون نافذ کرنے
-      والے اداروں کو فراہم کیے جا سکیں۔ سرکاری ویب سائٹ:
-      <a href="https://www.pta.gov.pk" target="_blank" rel="noopener noreferrer" dir="ltr">www.pta.gov.pk</a></p>
-
-    <h2 class="h5 mt-4">اعلانِ دستبرداری</h2>
-    <ul>
-      <li>پی ٹی اے کے درست لائسنس کے بغیر، یا اس کی کمپلائنس کی شرائط پوری کیے بغیر انٹرنیٹ سروس فراہم کرنا پاکستان کے قانون
-        کے تحت جرم ہے۔</li>
-      <li>پی ٹی اے کی جاری کردہ ہدایات، لائسنس کی شرائط اور طریقۂ کار پر ہمیشہ عمل کریں، اور اپنا ریکارڈ درست اور مکمل رکھیں۔</li>
-      <li>یہ سافٹ ویئر کمپلائنس میں مدد کا ایک ذریعہ ہے، قانونی یا ٹیکس مشورہ نہیں۔ کمپلائنس کی ذمہ داری لائسنس ہولڈر کی ہے؛
-        ٹیکس کی شرحیں اور رپورٹوں کی شکل اپنے ٹیکس مشیر اور کمپلائنس عملے سے تصدیق کریں۔</li>
-      <li>یہ سافٹ ویئر آزاد ہے۔ اسے پاکستان ٹیلی کمیونیکیشن اتھارٹی نے نہ بنایا ہے، نہ منظور کیا ہے اور نہ ہی اس کی توثیق کی ہے۔</li>
-    </ul>
-
-    <h2 class="h5 mt-4">کریڈٹ</h2>
-    <p class="mb-1">تیار کردہ: علی اسد</p>
-    <p class="mb-1">ای میل: <a href="mailto:ali.asad@kknetworks.com.pk" dir="ltr">ali.asad@kknetworks.com.pk</a></p>
-    <p class="mb-0">جملہ حقوق © 2026–2027 علی اسد۔ یہ مفت سافٹ ویئر ہے جو جی این یو اے جی پی ایل-3.0 لائسنس کے تحت دستیاب ہے۔</p>
+    {# Rendered in Nastaleeq as a picture so every computer shows the same script, with or without Urdu fonts.
+       The same text follows for screen readers and search (core/about_urdu_text.html is the source of the picture). #}
+    <img class="img-fluid d-block mx-auto rounded" src="{% static 'img/about-urdu.png' %}" width="1000" height="1374"
+         alt="About this software in Urdu: free software for PTA compliance, about the PTA, disclaimer and credits."
+         loading="lazy">
+    <div class="visually-hidden">{% include "core/about_urdu_text.html" %}</div>
   </div>
 </div>
 {% endblock %}

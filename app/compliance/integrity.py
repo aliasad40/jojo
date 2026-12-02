@@ -9,6 +9,12 @@ from django.conf import settings
 from django.utils import timezone
 
 GENESIS = "0" * 64
+MIN_RETENTION_DAYS = 400  # PECA 2016 s.32 minimum (1 year) plus margin; never lower
+
+
+def retention_days():
+    """Effective retention: ICPANEL_RETENTION_DAYS, never below MIN_RETENTION_DAYS (same rule as retention_run)."""
+    return max(settings.ICPANEL_RETENTION_DAYS, MIN_RETENTION_DAYS)
 
 
 def manifest_path():
@@ -51,7 +57,7 @@ def append_entries(path, entries):
 def verify(path):
     """Problems found: broken chain, changed file, or a missing file not yet past retention."""
     problems = []
-    expired_before = timezone.localdate() - timedelta(days=settings.ICPANEL_RETENTION_DAYS)
+    expired_before = timezone.localdate() - timedelta(days=retention_days())
     prev = GENESIS
     for n, line in enumerate(read_lines(path), start=1):
         try:

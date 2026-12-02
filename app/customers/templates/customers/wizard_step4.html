@@ -22,6 +22,7 @@
       <div class="panel-card-body">
         <dl class="kv">
           <dt>City</dt><dd>{{ draft.city.name }}</dd>
+          <dt>District</dt><dd>{{ draft.district|default:"-" }}, {{ draft.country }}</dd>
           <dt>Area</dt><dd>{{ draft.area }}</dd>
           <dt>Address</dt><dd>{{ draft.address|linebreaksbr }}</dd>
           <dt>Location</dt><dd>{{ draft.latitude }}, {{ draft.longitude }} <a href="{{ draft.maps_url }}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a></dd>

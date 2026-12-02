@@ -7,7 +7,8 @@ from django.forms.models import model_to_dict
 from core.models import AuditLog
 from core.utils import client_ip
 
-SECRET_MARKERS = ("password", "secret", "token", "key")
+# "_enc" and "webhook" cover encrypted fields (e.g. discord_webhook_enc): ciphertext must not reach the log either.
+SECRET_MARKERS = ("password", "secret", "token", "key", "webhook", "_enc")
 
 
 def mask(data):

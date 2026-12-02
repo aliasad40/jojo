@@ -89,8 +89,13 @@ def annex_b(request):
         else:
             audit(request, "compliance.annex_b_export", after={**form.inputs(), "format": fmt, "rows": len(rows)})
             return response
-    count = form.queryset().count() if form.is_bound and form.is_valid() else None
-    return render(request, "compliance/annex_b.html", {"form": form, "count": count})
+    count = matches = None
+    if form.is_bound and form.is_valid():
+        count = form.queryset().count()
+        if form.cleaned_data["q"].strip():  # a search shows the customers found, not only the count
+            matches = form.queryset().order_by("name")[:50]
+            audit(request, "compliance.annex_b_search", after={**form.inputs(), "rows": count})
+    return render(request, "compliance/annex_b.html", {"form": form, "count": count, "matches": matches})
 
 
 @role_required(COMPLIANCE)

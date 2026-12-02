@@ -74,6 +74,9 @@ validate_config() {
   if [[ ${CFG[HTTPS_MODE]} == letsencrypt ]] && valid_ipv4 "${CFG[PANEL_HOST]}"; then
     die "Let's Encrypt needs a domain name in PANEL_HOST, not an IP"
   fi
+  if [[ ${CFG[HTTPS_MODE]} == letsencrypt && -z ${CFG[ADMIN_EMAIL]} ]]; then
+    die "Let's Encrypt needs ADMIN_EMAIL (certificate expiry notices)"
+  fi
 }
 
 load_config_file() {

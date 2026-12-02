@@ -104,7 +104,7 @@ def prune_archives(cfg: Config) -> int:
     if not archive_dir.is_dir():
         return 0
     today = date.today()
-    months = today.year * 12 + today.month - cfg.retention.retention_months
+    months = today.year * 12 + (today.month - 1) - cfg.retention.retention_months  # icpanel: off-by-one fix
     cutoff = f"{months // 12}{months % 12 + 1:02d}"
     removed = 0
     for path in archive_dir.glob(f"{cfg.clickhouse.table}-*.native.gz"):

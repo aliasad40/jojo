@@ -1,6 +1,8 @@
 name: install-test
 
-# Full unattended install on a clean Ubuntu 26.04 runner, then the health check.
+# Full unattended installs on clean Ubuntu 26.04 runners, a repair re-run, an update run, then the health check:
+#   install-config:  --config with a first router
+#   install-default: no options (no prompts, zero routers), the default a new ISP gets
 on:
   workflow_dispatch:
   push:
@@ -10,9 +12,9 @@ permissions:
   contents: read
 
 jobs:
-  install:
+  install-config:
     # GitHub may not offer an `ubuntu-26.04` hosted image yet. continue-on-error keeps a missing image
-    # (or this long job) from failing the whole workflow run; switch to a self-hosted 26.04 VM label if needed.
+    # from failing the whole workflow run; drop it once the label exists (or switch to a self-hosted 26.04 label).
     runs-on: ubuntu-26.04
     continue-on-error: true
     timeout-minutes: 45
@@ -47,9 +49,41 @@ jobs:
       - name: Re-run (repair must be idempotent)
         run: sudo ICPANEL_MIN_DISK_GB=10 ./install.sh --config "${RUNNER_TEMP}/install.conf"
 
+      - name: Update run (installer/update.sh -> install.sh --update)
+        run: sudo bash installer/update.sh
+
       - name: Health check
         run: sudo /opt/icpanel/installer/healthcheck.sh
 
       - name: Logs on failure
         if: failure()
-        run: sudo journalctl --no-pager -n 300 -u freeradius -u icpanel-web -u icpanel-nms -u icpanel-nfcapd -u nginx
+        run: >-
+          sudo journalctl --no-pager -n 300 -u freeradius -u icpanel-web -u icpanel-nms -u icpanel-nfcapd -u nginx
+          -u redis-server -u network-log-server-receiver -u network-log-server-worker
+
+  install-default:
+    # Same reason for continue-on-error as install-config.
+    runs-on: ubuntu-26.04
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install.sh (defaults, no prompts, no router)
+        # Hosted runners have less than the 40 GB free disk the preflight asks for.
+        run: sudo ICPANEL_MIN_DISK_GB=10 ./install.sh < /dev/null
+
+      - name: nfcapd is disabled while no router exists
+        run: "! systemctl is-enabled --quiet icpanel-nfcapd.service"
+
+      - name: Update run (installer/update.sh -> install.sh --update)
+        run: sudo bash installer/update.sh
+
+      - name: Health check
+        run: sudo /opt/icpanel/installer/healthcheck.sh
+
+      - name: Logs on failure
+        if: failure()
+        run: >-
+          sudo journalctl --no-pager -n 300 -u freeradius -u icpanel-web -u icpanel-nms -u nginx
+          -u redis-server -u network-log-server-receiver -u network-log-server-worker

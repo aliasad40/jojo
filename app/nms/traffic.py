@@ -2,12 +2,14 @@
 
 import math
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 
 from nms.models import TrafficPoint
 
 RESOLUTIONS = (300, 1800, 7200, 86400)
+DAY_TZ = ZoneInfo("Asia/Karachi")  # 1-day buckets are calendar days in Pakistan, not UTC days
 RETENTION = {300: timedelta(days=2), 1800: timedelta(weeks=2), 7200: timedelta(days=62), 86400: timedelta(days=400)}
 MAX_GAP = timedelta(minutes=10)
 
@@ -26,7 +28,9 @@ LEFT, RIGHT, TOP, BOTTOM = 72, 704, 34, 214
 
 
 def bucket_start(ts, resolution):
-    """Bucket start aligned to the Unix epoch (UTC), like an RRD archive."""
+    """Bucket start aligned to the Unix epoch (UTC), like an RRD archive; 1-day buckets start at PKT midnight."""
+    if resolution == 86400:
+        return ts.astimezone(DAY_TZ).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
     epoch = int(ts.timestamp())
     return datetime.fromtimestamp(epoch - epoch % resolution, tz=UTC)
 

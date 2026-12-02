@@ -31,6 +31,8 @@ step_freeradius() {
     "${FR_DIR}/mods-enabled/eap" "${FR_DIR}/mods-enabled/sql"
 
   freeradius -XC > /dev/null 2>&1 || die "FreeRADIUS config check failed; run: freeradius -XC"
+  # Boot order: start after PostgreSQL, which holds the router (client) list.
+  install_dropin freeradius-icpanel.conf freeradius.service
   systemctl enable freeradius
   if (( changed )) || ! systemctl is-active --quiet freeradius; then systemctl restart freeradius; fi
 

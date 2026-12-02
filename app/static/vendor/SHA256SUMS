@@ -5,3 +5,4 @@ ba6170d422f7d715ae9ae061f879fb73752f3eeec8108fb75069dcbc0bac30c2 *bootstrap-5.3.
 2b7689746f87e0beeae25338bc021dd2515c2f6f003f3d3d064d878d380b2150 *bootstrap-icons-1.13.2/fonts/bootstrap-icons.woff2
 d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717 *htmx-2.0.11/htmx.min.js
 # sourceMappingURL comments removed from the vendored files (no .map files are shipped).
+Noto Nastaliq Urdu (used only to render static/img/about-urdu.png; the font itself is not shipped): SIL Open Font License 1.1, https://fonts.google.com/noto/specimen/Noto+Nastaliq+Urdu

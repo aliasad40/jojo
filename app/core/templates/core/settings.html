@@ -57,6 +57,21 @@
     </form>{% endif %}{% endif %}
 
   {% elif tab == "cities" %}
+    <div class="panel-card mb-3">
+      <div class="panel-card-head">Districts <span><a class="btn btn-primary btn-sm" href="{% url 'core:crud_new' 'district' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New district</a></span></div>
+      <div class="panel-card-body">
+        <p class="small text-body-secondary">With one district it is filled in for every new customer; with more, the customer form shows a list (the company's district first, set in Company &amp; branding).</p>
+        <ul class="list-group list-group-flush">
+          {% for d in districts %}
+          <li class="list-group-item d-flex align-items-center gap-2 px-0">
+            <span class="me-auto">{{ d.name }}{% if d.pk == site_obj.district_id %} <span class="badge text-bg-light border">Company</span>{% endif %}</span>
+            <a class="btn btn-link btn-sm" href="{% url 'core:crud_edit' 'district' d.pk %}" aria-label="Edit district {{ d.name }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+            <form method="post" action="{% url 'core:crud_delete' 'district' d.pk %}" onsubmit="return confirm('Delete this district?')">{% csrf_token %}<button class="btn btn-link btn-sm text-danger" aria-label="Delete district {{ d.name }}"><i class="bi bi-trash" aria-hidden="true"></i></button></form>
+          </li>
+          {% empty %}<li class="list-group-item px-0 text-body-secondary small">No districts yet.</li>{% endfor %}
+        </ul>
+      </div>
+    </div>
     <div class="panel-card">
       <div class="panel-card-head">Cities &amp; areas <span><a class="btn btn-primary btn-sm" href="{% url 'core:crud_new' 'city' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New city</a></span></div>
       <div class="panel-card-body">
@@ -92,6 +107,29 @@
         <p>Routers (NAS), their RADIUS secrets and the MikroTik setup script are managed on the Routers page.</p>
         {% if routers_url %}<a class="btn btn-primary" href="{{ routers_url }}"><i class="bi bi-router" aria-hidden="true"></i> Open Routers</a>{% else %}<p class="text-body-secondary">The Routers page is not installed.</p>{% endif %}
       </div>
+    </div>
+
+  {% elif tab == "taxrates" %}
+    <div class="page-head mb-3">
+      <p class="page-sub m-0">Tax per invoice item. Rates change in the federal and provincial budgets; edit them here.
+        A change applies to <strong>new invoices only</strong>: issued invoices keep the rates they were made with.
+        Confirm rates with your tax consultant.</p>
+      <div class="page-actions"><a class="btn btn-primary btn-sm" href="{% url 'core:crud_new' 'taxitem' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New item type</a></div>
+    </div>
+    <div class="table-card">
+      <table class="table table-hover align-middle mb-0 table-mobile">
+        <thead><tr><th>Code</th><th>Item</th><th class="text-end">Provincial %</th><th class="text-end">GST %</th><th class="text-end">Advance tax %</th><th>Advance tax on</th><th>Recurring</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>{% for t in tax_items %}
+        <tr><td data-label="Code" class="mono">{{ t.code }}</td><td data-label="Item">{{ t.name }}</td>
+          <td data-label="Provincial %" class="text-end mono">{{ t.prov_percent }}</td>
+          <td data-label="GST %" class="text-end mono">{{ t.gst_percent }}</td>
+          <td data-label="Advance tax %" class="text-end mono">{{ t.adv_percent }}</td>
+          <td data-label="Advance tax on">{% if t.adv_tax_on_prov %}Base + provincial{% else %}Base{% endif %}</td>
+          <td data-label="Recurring">{% if t.recurring %}Yes{% else %}One-time{% endif %}</td>
+          <td class="table-actions"><a class="btn btn-light btn-sm" href="{% url 'core:crud_edit' 'taxitem' t.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+            <form method="post" action="{% url 'core:crud_delete' 'taxitem' t.pk %}" onsubmit="return confirm('Delete this item type? Not possible if invoices use it.')">{% csrf_token %}<button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash" aria-hidden="true"></i> Delete</button></form></td></tr>
+        {% empty %}<tr><td colspan="8"><div class="empty-state"><i class="bi bi-calculator" aria-hidden="true"></i><p>No item types.</p></div></td></tr>{% endfor %}</tbody>
+      </table>
     </div>
 
   {% elif tab == "portmap" %}

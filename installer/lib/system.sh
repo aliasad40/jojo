@@ -24,3 +24,15 @@ install_units() {
   done
   systemctl daemon-reload
 }
+
+# Install deploy/systemd/TEMPLATE as /etc/systemd/system/UNIT.d/icpanel.conf for each UNIT, then reload.
+# Usage: install_dropin TEMPLATE UNIT...
+install_dropin() {
+  local src=$1 unit
+  shift
+  for unit in "$@"; do
+    install -d -m 0755 -o root -g root "/etc/systemd/system/${unit}.d"
+    render "${ROOT_DIR}/deploy/systemd/${src}" "/etc/systemd/system/${unit}.d/icpanel.conf" 0644 root:root
+  done
+  systemctl daemon-reload
+}

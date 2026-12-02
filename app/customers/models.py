@@ -20,10 +20,25 @@ ANNEX_B_COLUMNS = [
     ("address", "Address"),
     ("area", "Area"),
     ("city", "City"),
+    ("district", "District"),
+    ("country", "Country"),
     ("latitude", "Latitude"),
     ("longitude", "Longitude"),
     ("type", "Type"),
 ]
+
+
+COUNTRY = "Pakistan"  # PTA licence: every connection is in Pakistan
+
+
+class District(models.Model):
+    name = models.CharField(max_length=80, unique=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
 
 
 class City(models.Model):
@@ -106,6 +121,7 @@ class Customer(models.Model):
     address = models.TextField()
     area = models.ForeignKey(Area, on_delete=models.PROTECT, null=True)
     city = models.ForeignKey(City, on_delete=models.PROTECT, null=True)
+    district = models.ForeignKey(District, on_delete=models.PROTECT, null=True)
     latitude = models.DecimalField(max_digits=12, decimal_places=8, null=True)
     longitude = models.DecimalField(max_digits=12, decimal_places=8, null=True)
     type = models.CharField(max_length=12, choices=TYPES, default=TYPE_RESIDENTIAL)
@@ -140,6 +156,10 @@ class Customer(models.Model):
         if self.latitude is None or self.longitude is None:
             return ""
         return f"https://www.google.com/maps?q={self.latitude},{self.longitude}"
+
+    @property
+    def country(self):
+        return COUNTRY
 
     def annex_b_snapshot(self):
         """Annex-B fields as plain JSON values, keyed as in ANNEX_B_COLUMNS."""

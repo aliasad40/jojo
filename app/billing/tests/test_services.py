@@ -143,6 +143,40 @@ def test_late_fine_applied_once(site, make_service, radius, operator):
     assert not nxt.lines.filter(item_type__code="FINE").exists()
 
 
+def test_void_of_fined_invoice_reopens_fine(site, make_service, radius, operator):
+    site.late_fine_amount = D("100")
+    site.save()
+    svc = make_service()
+    act = services.activate_service(svc, operator, now=T0)
+    services.record_payment(act, act.total, "cash", "", operator, now=T0 + 3 * DAY)  # paid late
+    ren = services.generate_renewals(now=T0 + 26 * DAY)[0]
+    services.void_invoice(ren, "Wrong amount", operator)
+    act.refresh_from_db()
+    assert not act.fine_applied
+    assert AuditLog.objects.get(action="invoice.void").after["fines_reopened"] == [act.number]
+    again = services.generate_renewals(now=T0 + 27 * DAY)[0]  # re-billed period carries the fine once
+    assert again.lines.filter(item_type__code="FINE").count() == 1
+    act.refresh_from_db()
+    assert act.fine_applied
+
+
+def test_reactivation_charges_fine_of_voided_renewal(site, make_service, radius, operator):
+    site.late_fine_amount = D("100")
+    site.save()
+    svc = make_service()
+    act = services.activate_service(svc, operator, now=T0)
+    services.record_payment(act, act.total, "cash", "", operator, now=T0 + 3 * DAY)  # paid late
+    ren = services.generate_renewals(now=T0 + 26 * DAY)[0]
+    assert ren.lines.filter(item_type__code="FINE").count() == 1
+    services.expire_due(now=T0 + 31 * DAY)
+    inv = services.reactivate_service(svc, operator, now=T0 + 70 * DAY)
+    ren.refresh_from_db()
+    act.refresh_from_db()
+    assert ren.status == "void" and act.fine_applied
+    fines = inv.lines.filter(item_type__code="FINE")
+    assert fines.count() == 1 and fines[0].description == f"Late payment fine ({act.number})"
+
+
 def test_reactivation_after_lapsed_period(site, make_service, radius, operator):
     svc = make_service()
     services.activate_service(svc, operator, now=T0)

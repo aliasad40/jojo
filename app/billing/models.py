@@ -31,6 +31,23 @@ class InvoiceItemType(models.Model):
     def __str__(self):
         return f"{self.code} {self.name}"
 
+    @staticmethod
+    def _percent(rate):
+        """0.1950 -> '19.5' for display."""
+        return f"{(rate * 100).normalize():f}"
+
+    @property
+    def prov_percent(self):
+        return self._percent(self.prov_tax_rate)
+
+    @property
+    def gst_percent(self):
+        return self._percent(self.fbr_gst_rate)
+
+    @property
+    def adv_percent(self):
+        return self._percent(self.adv_tax_rate)
+
 
 class Invoice(models.Model):
     KIND_ACTIVATION = "activation"

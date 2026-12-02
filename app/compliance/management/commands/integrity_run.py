@@ -1,3 +1,4 @@
+import csv
 import gzip
 import os
 import shutil
@@ -7,11 +8,13 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from django.utils import timezone
 
 from compliance.annexa import PKT
-from compliance.exports import write_radacct_csv
+from compliance.exports import RADACCT_FIELDS, write_csv
 from compliance.integrity import append_entries, dates_in_manifest, manifest_path, sha256_file
+from compliance.models import RadAcctExport
 from radius.models import RadAcct
 
 
@@ -23,6 +26,19 @@ def gzip_keep_mtime(src):
     os.utime(dst, (st.st_atime, st.st_mtime))
     src.unlink()
     return dst
+
+
+def seed_exported(integrity_dir):
+    """First run after upgrade: rows already in an existing radacct CSV (old stop-day export) count as exported."""
+    marks = {}
+    for path in sorted(integrity_dir.glob("radacct-*.csv")):
+        day = date.fromisoformat(path.name[8:18])
+        with open(path, encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                if row.get("radacctid", "").isdigit():
+                    marks.setdefault(int(row["radacctid"]), day)
+    RadAcctExport.objects.bulk_create([RadAcctExport(radacctid=k, day=v) for k, v in marks.items()],
+                                      batch_size=5000, ignore_conflicts=True)
 
 
 class Command(BaseCommand):
@@ -48,19 +64,27 @@ class Command(BaseCommand):
             elif gz.is_file():
                 syslog_files.append(gz)
 
-        start = datetime.combine(day, time.min, tzinfo=PKT)
-        closed = RadAcct.objects.filter(acctstoptime__gte=start, acctstoptime__lt=start + timedelta(days=1))
+        if not RadAcctExport.objects.exists():
+            seed_exported(integrity_dir)
+        # Rows closed during the day plus rows closed since the last run with an earlier, back-dated stop time
+        # (reboot close, late Accounting-Stop): every closed row lands in exactly one manifested CSV.
+        end = datetime.combine(day, time.min, tzinfo=PKT) + timedelta(days=1)
+        closed = RadAcct.objects.filter(acctstoptime__lt=end).exclude(
+            radacctid__in=RadAcctExport.objects.values("radacctid"))
         csv_path = integrity_dir / f"radacct-{day}.csv"
-        with open(csv_path, "w", encoding="utf-8", newline="") as fh:
-            write_radacct_csv(fh, closed.order_by("radacctid"))
-
         flow_files = sorted(
             p for p in Path(settings.ICPANEL_FLOW_DIR).glob(f"*/{day:%Y/%m/%d}/*") if p.is_file()
         )
         files = [*flow_files, *syslog_files, csv_path]
-        append_entries(manifest, [
-            {"date": str(day), "file": str(p), "sha256": sha256_file(p), "size": p.stat().st_size} for p in files
-        ])
+        with transaction.atomic():  # markers commit only with the manifest entry: a crash re-exports, never loses
+            rows = list(closed.order_by("radacctid").values_list(*RADACCT_FIELDS))  # radacctid first
+            with open(csv_path, "w", encoding="utf-8", newline="") as fh:
+                write_csv(fh, RADACCT_FIELDS, rows)
+            RadAcctExport.objects.bulk_create([RadAcctExport(radacctid=r[0], day=day) for r in rows],
+                                              batch_size=5000)
+            append_entries(manifest, [
+                {"date": str(day), "file": str(p), "sha256": sha256_file(p), "size": p.stat().st_size} for p in files
+            ])
         try:
             subprocess.run(["chattr", "+a", str(manifest)], capture_output=True, timeout=10, check=False)
         except (OSError, subprocess.SubprocessError):

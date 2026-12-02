@@ -15,7 +15,7 @@ ADMIN_PASSWORD=change-me-now-please
 SERVER_IP=10.0.0.5
 # IP or domain that staff use to open the panel
 PANEL_HOST=10.0.0.5
-# self-signed or letsencrypt (letsencrypt needs a domain in PANEL_HOST and port 80 reachable)
+# self-signed or letsencrypt (letsencrypt needs a domain in PANEL_HOST, ADMIN_EMAIL and port 80 reachable)
 HTTPS_MODE=self-signed
 ROUTER_NAME=NAS-1
 ROUTER_IP=10.0.0.1

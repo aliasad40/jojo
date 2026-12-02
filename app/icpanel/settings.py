@@ -102,9 +102,10 @@ LOGIN_REDIRECT_URL = "nms:dashboard"
 LOGOUT_REDIRECT_URL = "core:login"
 
 # Lockout: 5 failures for one username from one IP lock that pair for 15 minutes.
-AXES_FAILURE_LIMIT = 5
+AXES_FAILURE_LIMIT = 5  # per username+IP; per IP alone the same limit applies
 AXES_COOLOFF_TIME = timedelta(minutes=15)
-AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
+# Per username+IP, and per IP alone so one address cannot spray passwords across many usernames.
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"], "ip_address"]
 AXES_RESET_ON_SUCCESS = True
 AXES_CLIENT_IP_CALLABLE = "core.utils.client_ip"
 AXES_LOCKOUT_TEMPLATE = "registration/locked.html"

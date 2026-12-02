@@ -5,7 +5,7 @@ readonly TLS_DIR=/etc/icpanel/tls
 readonly ACME_ROOT=/var/www/icpanel-acme
 readonly SERVICES=(icpanel-web.service icpanel-nms.service)
 readonly TIMERS=(icpanel-expiry icpanel-billing icpanel-jobs icpanel-integrity icpanel-retention icpanel-backup
-  icpanel-offsite)
+  icpanel-offsite icpanel-health)
 
 step_web() {
   log "Step 11/15: nginx, TLS, systemd units"

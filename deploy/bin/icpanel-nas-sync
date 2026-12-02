@@ -3,7 +3,7 @@
 #   - ufw: 1812,1813,514,5140,2055,123/udp and 514/tcp from each active router; 80 open; 22 and 443 open
 #     (22 rate-limited) or limited to SiteSettings.admin_allow_list when it is set
 #   - Alog: the router list in its SQLite metadata (authorised senders on 514), then its Redis cache cleared
-#   - chrony `allow` per router, nfcapd sources, per-router flow and syslog directories
+#   - chrony `allow` per router, nfcapd sources (nfcapd disabled while no router is active), per-router flow dirs
 #   - restarts FreeRADIUS (it loads clients only at start), and nfcapd/chrony when their config changed
 # Runs as root. The panel calls it through sudoers with NO arguments: it takes nothing from the caller,
 # and every IP read from the database is validated before use.
@@ -13,7 +13,6 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly DB_NAME=icpanel
 readonly FLOW_DIR=/var/lib/icpanel/flows
-readonly SYSLOG_DIR=/var/log/icpanel/syslog
 readonly CHRONY_FILE=/etc/chrony/conf.d/icpanel.conf
 readonly NFCAPD_FILE=/etc/icpanel/nfcapd.sources
 readonly LOCK_FILE=/run/icpanel-nas-sync.lock
@@ -71,6 +70,7 @@ load_routers() {
 # Alog (vendor/alog) authorises senders on 514 from its SQLite routers table; Redis set
 # nls:authorized_routers is only a cache the receiver reloads every 15 s, and rebuilds from SQLite when empty.
 readonly ALOG_PY=/opt/network-log-server/venv/bin/python
+readonly ALOG_ENV=/etc/network-log-server/.env
 # stdin: "<ip>\t<ident>" per active router. Adds or re-enables them, disables every other router.
 # Names are UNIQUE in Alog, and a disabled row may still hold one, so a clash falls back to "<ident>-<ip>".
 readonly ALOG_SYNC_PY='
@@ -103,6 +103,10 @@ sync_alog() {
   for i in "${!ROUTER_IPS[@]}"; do list+="${ROUTER_IPS[i]}"$'\t'"${ROUTER_IDENTS[i]}"$'\n'; done
   printf '%s' "${list}" | (cd / && runuser -u netlog -- env NLS_CONFIG_DIR=/etc/network-log-server \
     PYTHONPATH=/opt/network-log-server/backend "${ALOG_PY}" -P -c "${ALOG_SYNC_PY}")
+  # Redis requirepass: the password goes through the environment (REDISCLI_AUTH), never argv.
+  local pw
+  pw=$(sed -n 's/^NLS_REDIS_PASSWORD=//p' "${ALOG_ENV}" 2> /dev/null | tail -n 1)
+  if [[ -n ${pw} ]]; then local -x REDISCLI_AUTH=${pw}; fi
   redis-cli DEL nls:authorized_routers > /dev/null
 }
 
@@ -120,13 +124,13 @@ load_allow_list() {
   fi
 }
 
+# FLOW_DIR is writable by icpanel, so root must not create or chown anything in it: a planted symlink
+# would make root change a file elsewhere. The flow dirs are made as icpanel. Per-router syslog dirs are
+# created by rsyslog itself (createDirs, setgid parent /var/log/icpanel/syslog, 2770 syslog:icpanel).
 make_dirs() {
-  local ip syslog_owner=root
-  id -u syslog > /dev/null 2>&1 && syslog_owner=syslog
+  local ip
   for ip in "${ROUTER_IPS[@]}"; do
-    install -d -m 0750 -o icpanel -g icpanel "${FLOW_DIR}/${ip}"
-    # rsyslog (user syslog) writes, the panel (group icpanel) reads, gzips and deletes.
-    install -d -m 2770 -o "${syslog_owner}" -g icpanel "${SYSLOG_DIR}/${ip}"
+    (cd / && runuser -u icpanel -- install -d -m 0750 "${FLOW_DIR}/${ip}")
   done
 }
 
@@ -142,11 +146,15 @@ sync_nfcapd() {
     sources+="${sources:+ }-n ${ROUTER_IDENTS[i]},${ROUTER_IPS[i]},${FLOW_DIR}/${ROUTER_IPS[i]}"
   done
   local content="# Managed by icpanel-nas-sync."$'\n'"NFCAPD_SOURCES=\"${sources}\""
+  # nfcapd with no source exits at once; disabled, it does not loop on Restart= after a reboot.
   if (( ${#ROUTER_IPS[@]} == 0 )); then
     write_if_changed "${NFCAPD_FILE}" "${content}" || true
-    systemctl stop icpanel-nfcapd.service
-    warn "no active routers: nfcapd stopped"
-  elif write_if_changed "${NFCAPD_FILE}" "${content}" || ! systemctl is-active --quiet icpanel-nfcapd.service; then
+    systemctl disable --now --quiet icpanel-nfcapd.service
+    warn "no active routers: nfcapd disabled"
+    return 0
+  fi
+  systemctl enable --quiet icpanel-nfcapd.service
+  if write_if_changed "${NFCAPD_FILE}" "${content}" || ! systemctl is-active --quiet icpanel-nfcapd.service; then
     systemctl restart icpanel-nfcapd.service
   fi
 }

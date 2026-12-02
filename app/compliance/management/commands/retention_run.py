@@ -7,10 +7,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from compliance.annexa import PKT
-from compliance.models import ArchiveJob
+from compliance.integrity import MIN_RETENTION_DAYS, retention_days
+from compliance.models import ArchiveJob, RadAcctExport
 from radius.models import RadAcct
 
-MIN_DAYS = 400  # PECA 2016 s.32 minimum (1 year) plus margin; never lower
+MIN_DAYS = MIN_RETENTION_DAYS
 
 
 def _date(text):
@@ -25,7 +26,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         today = timezone.localdate()
-        cutoff = today - timedelta(days=max(settings.ICPANEL_RETENTION_DAYS, MIN_DAYS))
+        cutoff = today - timedelta(days=retention_days())
         if (today - cutoff).days < MIN_DAYS:
             raise CommandError("retention cutoff younger than 400 days; refusing")
 
@@ -49,6 +50,7 @@ class Command(BaseCommand):
 
         cutoff_dt = datetime.combine(cutoff, time.min, tzinfo=PKT)
         sessions, _ = RadAcct.objects.filter(acctstoptime__lt=cutoff_dt).delete()
+        RadAcctExport.objects.filter(day__lt=cutoff).delete()  # their CSVs were removed above
         for job in ArchiveJob.objects.filter(created_at__lt=cutoff_dt).exclude(path=""):
             Path(job.path).unlink(missing_ok=True)
             job.path = ""

@@ -109,3 +109,18 @@ def update_customer(customer, service, user, before, *, request=None, confirm_du
         sync_service(service)
         audit(request, "customer.update", obj=customer, user=user, before=before, after=state(customer, service))
     return customer
+
+
+def fill_district(district, user, *, request=None):
+    """Give customers that have no district yet (made before districts existed) this one. Returns the count."""
+    count = 0
+    with transaction.atomic():
+        for customer in Customer.objects.filter(district__isnull=True).select_related("area", "city"):
+            customer.district = district
+            customer.save(update_fields=["district"])
+            if customer.status != Customer.STATUS_DRAFT:
+                CustomerVersion.record(customer, user)
+            count += 1
+        if count:
+            audit(request, "customer.fill_district", user=user, after={"district": district.name, "customers": count})
+    return count

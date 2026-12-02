@@ -67,6 +67,11 @@ class SiteSettings(models.Model):
     address = models.TextField(blank=True)
     phone = models.CharField(max_length=40, blank=True)
     email = models.EmailField(blank=True)
+    # Defaults for new customers (wizard step 2). The district applies to every customer.
+    city = models.ForeignKey("customers.City", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    district = models.ForeignKey(
+        "customers.District", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     invoice_prefix = models.CharField(max_length=10, default="INV")
     prices_include_tax = models.BooleanField(default=False)
@@ -185,9 +190,12 @@ class StaffProfile(models.Model):
         if self.shift_start is None or self.shift_end is None:
             return None
         now = timezone.localtime(moment)
-        if self.weekly_off is not None and now.weekday() == self.weekly_off:
-            return False
         t = now.time()
         if self.shift_start <= self.shift_end:
-            return self.shift_start <= t < self.shift_end
-        return t >= self.shift_start or t < self.shift_end  # night shift over midnight
+            inside, start_day = self.shift_start <= t < self.shift_end, now.weekday()
+        elif t >= self.shift_start:  # night shift, evening part: it started today
+            inside, start_day = True, now.weekday()
+        else:  # night shift, early-morning part: it started yesterday
+            inside, start_day = t < self.shift_end, (now.weekday() - 1) % 7
+        # The weekly off day is the day a shift starts on, so Sunday off frees the whole Sunday-night shift.
+        return inside and start_day != self.weekly_off

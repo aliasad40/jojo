@@ -1,9 +1,11 @@
 from datetime import timedelta
 
 from django import forms
+from django.db.models import Q
 from django.utils import timezone
 
-from customers.models import City, Customer
+from customers.models import City, Customer, District
+from customers.validators import CNIC_RE, validate_cnic
 from radius.models import Nas
 
 from .annexa import IDENTITY_KINDS, MAX_WINDOW, PKT, Filters
@@ -112,16 +114,25 @@ def registered_customers():
 
 
 class AnnexBForm(BootstrapMixin, forms.Form):
+    q = forms.CharField(required=False, max_length=120, label="Name, CNIC or Customer ID")
     city = forms.ModelChoiceField(queryset=City.objects.all(), required=False)
+    district = forms.ModelChoiceField(queryset=District.objects.all(), required=False)
     status = forms.ChoiceField(choices=[("", "Any")] + [s for s in Customer.STATUS if s[0] != DRAFT], required=False)
     created_from = forms.DateField(required=False, **DATE)
     created_to = forms.DateField(required=False, **DATE)
 
     def queryset(self):
         data = self.cleaned_data
-        qs = registered_customers().select_related("area", "city")
+        qs = registered_customers().select_related("area", "city", "district")
+        if q := (data.get("q") or "").strip():
+            match = Q(name__icontains=q) | Q(customer_id__iexact=q)
+            if CNIC_RE.fullmatch(q):
+                match |= Q(cnic=validate_cnic(q))
+            qs = qs.filter(match)
         if data.get("city"):
             qs = qs.filter(city=data["city"])
+        if data.get("district"):
+            qs = qs.filter(district=data["district"])
         if data.get("status"):
             qs = qs.filter(status=data["status"])
         if data.get("created_from"):

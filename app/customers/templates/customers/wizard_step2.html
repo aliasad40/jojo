@@ -3,6 +3,8 @@
   <div class="panel-card-body">
     {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
     <div class="row g-3">
+      {% include "customers/_field.html" with field=form.district %}
+      <div class="col-12 col-md-6"><label class="form-label" for="country">Country</label><input class="form-control" id="country" value="Pakistan" readonly></div>
       {% include "customers/_field.html" with field=form.city %}
       {% include "customers/_field.html" with field=form.area %}
       {% include "customers/_field.html" with field=form.address col="col-12" %}

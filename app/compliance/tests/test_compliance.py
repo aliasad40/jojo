@@ -285,6 +285,51 @@ def test_integrity_chain_and_tamper_detection(dirs):
 
 
 @pytest.mark.django_db
+def test_integrity_exports_back_dated_close_exactly_once(dirs):
+    d1 = timezone.localdate() - timedelta(days=2)
+    d2 = d1 + timedelta(days=1)
+    s1 = datetime.combine(d1, datetime.min.time(), tzinfo=PKT)
+    on_time = make_session("ontime", "192.168.88.1", "100.64.0.10", s1, s1 + timedelta(hours=3))
+    late = make_session("late", "192.168.88.1", "100.64.0.11", s1 - timedelta(hours=5))
+    call_command("integrity_run", date=d1)
+    # closed after the d1 run (NAS reboot / late Accounting-Stop) with a stop time back-dated into d1
+    late.acctstoptime = s1 + timedelta(hours=4)
+    late.save()
+    make_session("today", "192.168.88.1", "100.64.0.12", s1 + timedelta(days=1, hours=1),
+                 s1 + timedelta(days=1, hours=2))
+    call_command("integrity_run", date=d2)
+
+    def users(day):
+        text = (dirs / "integrity" / f"radacct-{day}.csv").read_text()
+        return sorted(line.split(",")[3] for line in text.splitlines()[1:])
+
+    assert users(d1) == ["ontime"] and users(d2) == ["late", "today"]
+    assert on_time.pk not in [int(line.split(",")[0]) for line in
+                              (dirs / "integrity" / f"radacct-{d2}.csv").read_text().splitlines()[1:]]
+    assert verify(manifest_path()) == []
+
+
+@pytest.mark.django_db
+def test_integrity_seeds_markers_from_existing_csvs(dirs):
+    day = timezone.localdate() - timedelta(days=1)
+    start = datetime.combine(day, datetime.min.time(), tzinfo=PKT)
+    old = make_session("old", "192.168.88.1", "100.64.0.10", start - timedelta(days=2), start - timedelta(days=1))
+    (dirs / "integrity" / f"radacct-{day - timedelta(days=1)}.csv").write_text(f"radacctid,x\n{old.pk},y\n")
+    call_command("integrity_run")
+    assert "old" not in (dirs / "integrity" / f"radacct-{day}.csv").read_text()  # exported by the old code
+
+
+@pytest.mark.django_db
+def test_verify_uses_effective_retention(dirs, settings):
+    settings.ICPANEL_RETENTION_DAYS = 30  # retention_run still keeps 400 days, so a missing file is a problem
+    from compliance.integrity import append_entries
+
+    day = timezone.localdate() - timedelta(days=100)
+    append_entries(manifest_path(), [{"date": str(day), "file": str(dirs / "gone.csv"), "sha256": "0", "size": 0}])
+    assert any("missing" in p for p in verify(manifest_path()))
+
+
+@pytest.mark.django_db
 def test_retention_never_deletes_younger_than_400_days(dirs):
     today = timezone.localdate()
     nas_ip = "192.168.88.1"
@@ -759,3 +804,28 @@ def test_router_sources_shown(admin_client, ch):
 def test_log_pages_show_one_year_retention_note(admin_client):
     for name in ("compliance:home", "compliance:router_logs", "compliance:sessions"):
         assert "Logs are kept for at least 1 year" in admin_client.get(reverse(name)).content.decode()
+
+
+@pytest.mark.django_db
+def test_annex_b_district_country_and_search(admin_client):
+    from customers.models import District
+    from customers.services import fill_district
+
+    nas = make_nas()
+    make_customer(1, nas)
+    make_customer(2, nas, cnic="35202-2222222-2")
+    assert fill_district(District.objects.create(name="Faisalabad"), None) == 2
+    assert CustomerVersion.objects.filter(snapshot__district="Faisalabad", valid_to__isnull=True).count() == 2
+    body = admin_client.post(reverse("compliance:annex_b"), {"export": "csv"}).content.decode("utf-8-sig")
+    assert body.splitlines()[0].endswith("City,District,Country,Latitude,Longitude,Type")
+    assert ",Faisalabad,Pakistan," in body.splitlines()[1]
+
+    def search(q):
+        return [c.customer_id for c in admin_client.post(reverse("compliance:annex_b"), {"q": q}).context["matches"]]
+
+    assert search("cust 2") == ["FSD-0002"]  # part of the name, any case
+    assert search("3520222222222") == ["FSD-0002"]  # CNIC without dashes
+    assert search("fsd-0001") == ["FSD-0001"]
+    assert search("nobody") == []
+    assert AuditLog.objects.filter(action="compliance.annex_b_search").count() == 4
+    assert admin_client.post(reverse("compliance:annex_b"), {}).context["matches"] is None  # count only

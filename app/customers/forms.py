@@ -3,7 +3,8 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.urls import reverse_lazy
 
-from customers.models import ANNEX_B_COLUMNS, NTN_NOT_APPLICABLE, Area, Customer, Package, Service
+from core.models import SiteSettings
+from customers.models import ANNEX_B_COLUMNS, NTN_NOT_APPLICABLE, Area, Customer, District, Package, Service
 from customers.validators import (
     normalize_mac,
     parse_coordinates,
@@ -34,7 +35,7 @@ class BasicForm(forms.ModelForm):
     # Declared (not model-derived): input may carry dashes or +92, longer than the stored value.
     mobile = forms.CharField(label="Mobile", max_length=20, help_text="11 digits, e.g. 03001234567.",
                              widget=forms.TextInput(attrs={"inputmode": "tel", "autocomplete": "off"}))
-    cnic = forms.CharField(label="CNIC", max_length=20, help_text="13 digits, e.g. 3520212345671.",
+    cnic = forms.CharField(label="CNIC", max_length=15, help_text="13 digits; dashes are added as you type.",
                            widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "off"}))
     confirm_second_connection = forms.BooleanField(label="Same person, second connection", required=False)
 
@@ -84,14 +85,28 @@ class AddressForm(forms.ModelForm):
 
     class Meta:
         model = Customer
-        fields = ["city", "area", "address", "coordinates"]
+        fields = ["district", "city", "area", "address", "coordinates"]
         widgets = {"address": forms.Textarea(attrs={"rows": 2})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance.latitude is not None and self.instance.longitude is not None:
             self.initial.setdefault("coordinates", f"{self.instance.latitude}, {self.instance.longitude}")
-        city = self.data.get(self.add_prefix("city")) if self.is_bound else self.instance.city_id
+        site = SiteSettings.load()
+        if not self.instance.city_id and site.city_id:
+            self.initial["city"] = site.city_id  # model_to_dict already put None there
+        districts = list(District.objects.all()[:2])
+        district = self.fields["district"]
+        district.required = bool(districts)  # Annex-B needs it once Settings has districts
+        if not self.instance.district_id:
+            self.initial["district"] = site.district_id or (districts[0].pk if len(districts) == 1 else None)
+        if len(districts) == 1:
+            district.disabled = True  # the only district: shown, nothing to choose
+        district.help_text = "" if districts else "Add districts in Settings > Cities, districts & areas."
+        if self.is_bound:
+            city = self.data.get(self.add_prefix("city"))
+        else:
+            city = self.instance.city_id or self.initial.get("city")
         self.fields["area"].queryset = Area.objects.filter(city_id=city) if city else Area.objects.none()
         self.fields["city"].widget.attrs.update({
             "hx-get": reverse_lazy("customers:areas"), "hx-target": f"#{self['area'].auto_id}",
@@ -111,12 +126,16 @@ class AddressForm(forms.ModelForm):
         return data
 
 
+# Annex-B columns not on the edit form: generated, or entered as one Coordinates box, or fixed (Pakistan).
+NOT_EDITABLE = ("customer_id", "latitude", "longitude", "country")
+
+
 class CustomerForm(BasicForm, AddressForm):
     """Edit an existing customer: every Annex-B field on one form (latitude/longitude as one Coordinates box)."""
 
     class Meta(BasicForm.Meta):
-        fields = [key for key, _label in ANNEX_B_COLUMNS if key not in ("customer_id", "latitude", "longitude")]
-        fields.insert(fields.index("city") + 1, "coordinates")
+        fields = [key for key, _label in ANNEX_B_COLUMNS if key not in NOT_EDITABLE]
+        fields.insert(fields.index("district") + 1, "coordinates")
         widgets = {**BasicForm.Meta.widgets, **AddressForm.Meta.widgets}
 
 

@@ -246,3 +246,18 @@ def test_flow_stale_only_for_ipfix_routers(nas, site, settings, tmp_path):
         nas.save()
         rules.check_flows(site)
     assert is_open("flow_stale")
+
+
+def test_open_alert_updates_message_without_renotify(nas):
+    from nms.alerts import open_alert
+
+    alert, created = open_alert("router_clock", Alert.WARNING, "clock off by 2.0 s", nas)
+    alert.notified_at = timezone.now()
+    alert.save(update_fields=["notified_at"])
+    same, created2 = open_alert("router_clock", Alert.WARNING, "clock off by 9.0 s", nas)
+    same.refresh_from_db()
+    assert created and not created2 and same.pk == alert.pk
+    assert same.message == "clock off by 9.0 s" and same.notified_at is not None  # no second notification
+    open_alert("router_clock", Alert.CRITICAL, "clock off by 90 s", nas)
+    same.refresh_from_db()
+    assert same.severity == Alert.CRITICAL and same.message == "clock off by 90 s" and same.notified_at is None

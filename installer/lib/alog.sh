@@ -100,6 +100,8 @@ alog_secrets() {
   alog_secret "${ALOG_ENV}" NLS_SECRET_KEY > /dev/null
   local ro_pw
   ro_pw=$(alog_secret "${ALOG_ENV}" NLS_CLICKHOUSE_RO_PASSWORD)
+  # Redis requirepass; Alog (receiver, worker, maintenance, nls-admin) reads it from this .env file.
+  alog_secret "${ALOG_ENV}" NLS_REDIS_PASSWORD > /dev/null
   [[ -f ${CH_DEFAULT_PW_FILE} ]] || install -m 0600 -o root -g root /dev/null "${CH_DEFAULT_PW_FILE}"
   alog_secret "${CH_DEFAULT_PW_FILE}" CLICKHOUSE_DEFAULT_PASSWORD > /dev/null
   # The panel's read-only access (docs/dev-contract.md).
@@ -113,7 +115,9 @@ alog_secrets() {
 
 alog_redis() {
   local changed=0 conf=/etc/redis/redis.conf include='include /etc/redis/icpanel.conf'
-  render "${ROOT_DIR}/deploy/alog/redis-icpanel.conf" /etc/redis/icpanel.conf 0644 root:root
+  # 0640 root:redis: it holds the requirepass password.
+  render "${ROOT_DIR}/deploy/alog/redis-icpanel.conf" /etc/redis/icpanel.conf 0640 root:redis \
+    "@REDIS_PASSWORD@=$(env_get NLS_REDIS_PASSWORD "${ALOG_ENV}")"
   (( RENDER_CHANGED )) && changed=1
   # Last line of redis.conf, so our values win over the package defaults above it.
   if [[ $(tail -n 1 "${conf}") != "${include}" ]]; then
@@ -123,6 +127,8 @@ alog_redis() {
   fi
   systemctl enable redis-server
   if (( changed )) || ! systemctl is-active --quiet redis-server; then systemctl restart redis-server; fi
+  # A new password: the running receiver and worker must restart to pick it up (alog_units).
+  if (( changed )); then ALOG_CHANGED=1; fi
 }
 
 sha256_hex() { printf '%s' "$1" | sha256sum | cut -d ' ' -f 1; }
@@ -168,17 +174,27 @@ alog_config() {
   return 0
 }
 
-# init-db is idempotent (CREATE ... IF NOT EXISTS). It takes the TTL from Alog's SQLite settings
-# (default 12 months), so a new table gets our retention right after; an existing table keeps its TTL
-# (MODIFY TTL rewrites every part, and an admin may have changed it with nls-admin apply-retention).
+# init-db is idempotent (CREATE ... IF NOT EXISTS) and takes the TTL from Alog's SQLite settings.
+# Our retention (Annex-A: >= 400 days) is applied whenever the stored one is shorter, e.g. an older
+# install still on Alog's 12-month default. A longer one set with nls-admin apply-retention is kept
+# (MODIFY TTL rewrites every part, so it is not re-applied on every run).
 alog_init_db() {
-  local exists
-  exists=$(ch_query netlog "${CH_NETLOG_PW}" \
-    "SELECT count() FROM system.tables WHERE database = '${CH_DATABASE}' AND name = '${CH_TABLE}'")
+  local stored
   "${NLS_ADMIN}" init-db --schema "${ALOG_HOME}/database/schema/clickhouse.sql"
-  if [[ ${exists} == 0 ]]; then
+  stored=$(alog_setting retention_months)
+  if [[ ! ${stored} =~ ^[0-9]+$ ]] || (( stored < ALOG_RETENTION_MONTHS )); then
+    log "Alog retention ${stored:-unset} months -> ${ALOG_RETENTION_MONTHS}"
     "${NLS_ADMIN}" apply-retention --hot-days "${ALOG_HOT_DAYS}" --retention-months "${ALOG_RETENTION_MONTHS}"
   fi
+}
+
+# A value from Alog's SQLite settings table, "0" when unset. Usage: alog_setting KEY
+alog_setting() {
+  (cd / && runuser -u netlog -- env NLS_CONFIG_DIR="${ALOG_ETC}" PYTHONPATH="${ALOG_HOME}/backend" \
+    "${ALOG_HOME}/venv/bin/python" -P -c 'import sys
+from app.config import get_config
+from app.database.meta import MetadataStore
+print(MetadataStore(get_config().paths.metadata_db).get_setting(sys.argv[1], "0"))' "$1")
 }
 
 # Only the receiver, worker and maintenance timer: not network-log-server-api (no web UI, no nginx site).
@@ -189,7 +205,9 @@ alog_units() {
     render "${ROOT_DIR}/vendor/alog/systemd/${unit}" "/etc/systemd/system/${unit}" 0644 root:root
     (( RENDER_CHANGED )) && ALOG_CHANGED=1
   done
-  systemctl daemon-reload
+  # OnFailure= alert drop-ins (vendor units stay unmodified); daemon-reload is enough for them.
+  install_dropin alog-onfailure.conf network-log-server-receiver.service network-log-server-worker.service \
+    network-log-server-maintenance.service
   systemctl enable "${ALOG_UNITS[@]}"
   # On an update from a pre-Alog install rsyslog still holds UDP 514 until step 9 moves it to 5140;
   # the receiver (Restart=always) binds as soon as it is free.

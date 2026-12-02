@@ -524,7 +524,9 @@ def test_about_page_has_credits_disclaimer_and_urdu(client):
     client.force_login(U.objects.create_user("viewer", password="Long-enough-pass1"))
     html = client.get(reverse("core:about")).content.decode()
     for text in ("ali.asad@kknetworks.com.pk", "free of cost", "offence under the laws of Pakistan",
-                 "not developed, approved or endorsed", "2026–2027", 'lang="ur"', "اعلانِ دستبرداری"):
+                 "not developed, approved or endorsed", "2026–2027", 'lang="ur"', "اعلانِ دستبرداری",
+                 "genuine customer data", "cancellation of the licence", "about-urdu.png",
+                 "لائسنس معطل یا منسوخ"):
         assert text in html
 
 
@@ -543,3 +545,58 @@ def test_staff_directory(admin_client, client):
     assert "Bilal" not in admin_client.get(reverse("core:staff"), {"q": "accounts"}).content.decode()
     client.force_login(tech)  # no role: not an admin
     assert client.get(reverse("core:staff")).status_code == 403
+
+
+@pytest.mark.django_db
+def test_tax_rates_editable_in_percent_and_old_invoices_keep_rates(admin_client):
+    from decimal import Decimal
+
+    from billing.models import InvoiceItemType
+
+    item = InvoiceItemType.objects.create(code="PKG", name="Internet package", prov_tax_rate=Decimal("0.1950"),
+                                          adv_tax_rate=Decimal("0.15"), adv_tax_on_prov=True, recurring=True)
+    page = admin_client.get(reverse("core:settings"), {"tab": "taxrates"}).content.decode()
+    assert "Internet package" in page and "19.5" in page
+    form = admin_client.get(reverse("core:crud_edit", args=["taxitem", item.pk])).content.decode()
+    assert 'value="19.5' in form  # shown as a percentage
+    data = {"code": "XXX", "name": "Internet package", "prov_tax_rate": "16", "fbr_gst_rate": "0",
+            "adv_tax_rate": "12.5", "adv_tax_on_prov": "on", "recurring": "on", "sort_order": "60"}
+    assert admin_client.post(reverse("core:crud_edit", args=["taxitem", item.pk]), data).status_code == 302
+    item.refresh_from_db()
+    assert (item.code, item.prov_tax_rate, item.adv_tax_rate) == ("PKG", Decimal("0.1600"), Decimal("0.1250"))
+    assert AuditLog.objects.filter(action="invoiceitemtype.update").exists()
+    bad = {**data, "prov_tax_rate": "120"}
+    assert admin_client.post(reverse("core:crud_edit", args=["taxitem", item.pk]), bad).status_code == 200
+
+
+@pytest.mark.django_db
+def test_audit_fixes_password_page_allow_list_v6_masking_and_night_off_day(admin_client):
+    import datetime as dt
+    from unittest import mock as _mock
+
+    from django.contrib.auth.models import User as U
+
+    from core.audit import mask
+    from core.models import StaffProfile
+
+    other = U.objects.create_user("zara", password="Long-enough-pass1")
+    assert admin_client.get(reverse("core:user_password", args=[other.pk])).status_code == 200  # was a 500
+    assert mask({"discord_webhook_enc": "gAAA", "name": "x"}) == {"discord_webhook_enc": "***", "name": "x"}
+
+    hr = StaffProfile.objects.create(user=other, shift_start=dt.time(22), shift_end=dt.time(6), weekly_off=6)
+    tz = dt.timezone(dt.timedelta(hours=5))
+    with _mock.patch("django.utils.timezone.localtime", side_effect=lambda m=None: m):
+        # 2026-12-06 is a Sunday: Sunday's night shift is off, Saturday's night shift runs into Sunday morning.
+        assert hr.on_shift(dt.datetime(2026, 12, 6, 2, 0, tzinfo=tz)) is True     # tail of Saturday's shift
+        assert hr.on_shift(dt.datetime(2026, 12, 6, 23, 0, tzinfo=tz)) is False   # Sunday's shift: off
+        assert hr.on_shift(dt.datetime(2026, 12, 7, 2, 0, tzinfo=tz)) is False    # tail of Sunday's shift: off
+        assert hr.on_shift(dt.datetime(2026, 12, 7, 23, 0, tzinfo=tz)) is True    # Monday night
+
+
+def test_allow_list_rejects_ipv6():
+    from core.forms import OffsiteForm
+    from core.models import SiteSettings
+
+    form = OffsiteForm({"offsite_target": "", "admin_allow_list": "2001:db8::/32"},
+                       instance=SiteSettings(), client_ip="2001:db8::1")
+    assert not form.is_valid() and "IPv6 is not supported" in str(form.errors)

@@ -5,6 +5,7 @@ Business-rule violations raise django.core.exceptions.ValidationError; views sho
 
 import importlib
 import logging
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -25,6 +26,8 @@ log = logging.getLogger(__name__)
 PERIOD = timedelta(days=30)
 PACKAGE_KINDS = (Invoice.KIND_ACTIVATION, Invoice.KIND_RENEWAL)
 GST_CODES = ("HWSALE", "CABLE")  # 18% sales tax: needs an STRN
+FINE_TEXT = "Late payment fine ({})"
+FINE_RE = re.compile(r"Late payment fine \((.+)\)")
 
 
 def _radius():
@@ -139,7 +142,9 @@ def activate_service(service, user, extra_lines=(), now=None):
     return inv
 
 
-def _renew(service, site, now):
+def _package_invoice(service, period, user, now):
+    """Package invoice plus one FINE line per invoice paid after its due date and not fined yet. Rule 5."""
+    site = SiteSettings.load()
     lines = [_package_line(service)]
     fined = []
     if site.late_fine_amount > 0:
@@ -148,19 +153,15 @@ def _renew(service, site, now):
         )
         for old in paid:
             if old.paid_on and timezone.localdate(old.paid_on) > old.due_date:
-                lines.append(("FINE", f"Late payment fine ({old.number})", site.late_fine_amount))
+                lines.append(("FINE", FINE_TEXT.format(old.number), site.late_fine_amount))
                 fined.append(old.pk)
-    inv = create_invoice(
-        service.customer,
-        lines,
-        Invoice.KIND_RENEWAL,
-        service,
-        (service.expires_at, service.expires_at + PERIOD),
-        None,
-        now,
-    )
+    inv = create_invoice(service.customer, lines, Invoice.KIND_RENEWAL, service, period, user, now)
     Invoice.objects.filter(pk__in=fined).update(fine_applied=True)
     return inv
+
+
+def _renew(service, now):
+    return _package_invoice(service, (service.expires_at, service.expires_at + PERIOD), None, now)
 
 
 def generate_renewals(now=None):
@@ -178,7 +179,7 @@ def generate_renewals(now=None):
             continue
         try:
             with transaction.atomic():
-                created.append(_renew(service, site, now))
+                created.append(_renew(service, now))
         except IntegrityError:
             continue  # a concurrent run billed this period first (unique constraint)
     return created
@@ -247,7 +248,12 @@ def void_invoice(invoice, reason, user, now=None, request=None):
         before = _inv_state(inv)
         inv.status, inv.voided_at, inv.void_reason = "void", now or timezone.now(), reason[:200]
         inv.save(update_fields=["status", "voided_at", "void_reason"])
-        audit(request, "invoice.void", obj=inv, before=before, after={**_inv_state(inv), "reason": reason}, user=user)
+        # Fines carried by this invoice were never collected: charge them again on the next package invoice.
+        fines = [m[1] for d in inv.lines.filter(item_type__code="FINE").values_list("description", flat=True)
+                 if (m := FINE_RE.fullmatch(d))]
+        Invoice.objects.filter(customer_id=inv.customer_id, number__in=fines).update(fine_applied=False)
+        after = {**_inv_state(inv), "reason": reason, **({"fines_reopened": fines} if fines else {})}
+        audit(request, "invoice.void", obj=inv, before=before, after=after, user=user)
     invoice.refresh_from_db()
     return inv
 
@@ -294,9 +300,7 @@ def reactivate_service(service, user, now=None):
             void_invoice(old, "Lapsed period; service reactivated", user, now)
         before = _svc_state(service)
         end = now + PERIOD
-        inv = create_invoice(
-            service.customer, [_package_line(service)], Invoice.KIND_RENEWAL, service, (now, end), user, now
-        )
+        inv = _package_invoice(service, (now, end), user, now)  # includes fines reopened by the voids above
         service.expires_at, service.status = end, Service.STATUS_ACTIVE
         service.save(update_fields=["expires_at", "status"])
         _radius().sync_service(service)

@@ -4,6 +4,8 @@
 readonly MIN_RAM_MB=3800   # a "4 GB" VM reports ~3.8-3.9 GB in MemTotal
 # Override only for the CI install test: hosted runners have less than 40 GB free.
 readonly MIN_DISK_GB=${ICPANEL_MIN_DISK_GB:-40}
+# An update only needs room for the new code, venv and the pre-update backup.
+readonly MIN_DISK_GB_UPDATE=5
 # Ports the panel needs, and the processes allowed to hold each one (a re-run finds our own services).
 # 514 is the Alog receiver (venv "python"); rsyslogd may still hold UDP 514 when updating a pre-Alog install.
 declare -rA PORT_OWNER=([udp/1812]=freeradius [udp/1813]=freeradius [udp/514]="python rsyslogd"
@@ -31,10 +33,11 @@ check_ram() {
 }
 
 check_disk() {
-  local gb
-  [[ ${MIN_DISK_GB} =~ ^[0-9]+$ ]] || die "ICPANEL_MIN_DISK_GB must be a number"
+  local gb min=${MIN_DISK_GB}
+  [[ ${min} =~ ^[0-9]+$ ]] || die "ICPANEL_MIN_DISK_GB must be a number"
+  if [[ ${INSTALL_MODE:-install} == update ]] && (( min > MIN_DISK_GB_UPDATE )); then min=${MIN_DISK_GB_UPDATE}; fi
   gb=$(df -BG --output=avail /var | tail -n 1 | tr -dc '0-9')
-  (( gb >= MIN_DISK_GB )) || die "At least ${MIN_DISK_GB} GB free on /var required (found ${gb} GB)"
+  (( gb >= min )) || die "At least ${min} GB free on /var required (found ${gb} GB)"
 }
 
 check_apt() {
