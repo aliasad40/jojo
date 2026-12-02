@@ -105,7 +105,7 @@ The app is the single source of truth: FreeRADIUS reads `radcheck` and `radreply
 
 | Table | Key fields | Notes |
 | --- | --- | --- |
-| settings | company\_name, short\_code, logo, ntn, strn, prov\_tax\_authority (PRA, SRB, KPRA, BRA, ICT), prov\_tax\_reg\_no, address, phone, email, invoice\_prefix, prices\_include\_tax, grace\_days, invoice\_days\_before\_expiry, late\_fine\_amount, payment\_instructions, Discord\_bot\_token, telegram\_chat\_id, smtp settings, offsite\_target, admin\_allow\_list | One row. Edited only by Admin. Discord webhook and SMTP password encrypted like router API passwords. |
+| settings | company\_name, short\_code, logo, ntn, strn, prov\_tax\_authority (PRA, SRB, KPRA, BRA, ICT), prov\_tax\_reg\_no, address, phone, email, invoice\_prefix, prices\_include\_tax, grace\_days, invoice\_days\_before\_expiry, late\_fine\_amount, payment\_instructions, discord\_webhook (encrypted), smtp settings, offsite\_target, admin\_allow\_list | One row. Edited only by Admin. Discord webhook and SMTP password encrypted like router API passwords. |
 | counter | name, value | Gapless numbers: invoice per year, customer per city, ticket. Incremented with `SELECT … FOR UPDATE` in the same transaction that uses the number. |
 | city | code (e.g. FSD), name | Code is used in Customer ID and username. |
 | area | city, name | e.g. Kohinoor City, Madina Town. |
