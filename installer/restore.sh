@@ -33,10 +33,10 @@ finish() {
   if (( rc != 0 )); then
     if (( PANEL_STOPPED )); then
       state failed "Restore failed part-way (journalctl -u icpanel-restore). Restore the pre-restore backup."
+      start_panel || true  # bring the panel back so the failure can be seen
     else
       state failed "Restore failed before anything was changed (wrong key or file? journalctl -u icpanel-restore)."
     fi
-    (( PANEL_STOPPED )) && start_panel || true  # bring the panel back so the failure can be seen
   fi
 }
 
