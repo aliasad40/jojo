@@ -46,7 +46,8 @@ def image_file(fmt, size=(20, 20), noise=False, name="x"):
 
 
 def company_data(**extra):
-    return {"company_name": "XYZ Networks", "short_code": "xyz", "prov_tax_authority": "PRA", **extra}
+    return {"company_name": "XYZ Networks", "short_code": "xyz", "prov_tax_authority": "PRA",
+            "contract_term_months": "12", **extra}
 
 
 # ---- access -------------------------------------------------------------------------------------------------------

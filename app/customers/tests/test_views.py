@@ -168,3 +168,29 @@ def test_packages_admin_only_and_resync(login, make_customer, package):
     assert response.status_code == 302
     assert _rate(customer) == "15M/15M"
     assert AuditLog.objects.filter(action="package.update").exists()
+
+
+@pytest.mark.django_db
+def test_contract_print_and_pdf(login, make_customer, site, monkeypatch):
+    site.company_name, site.address, site.contract_term_months = "KK Networks", "Office 4, Kohinoor Plaza", 24
+    site.save()
+    customer = make_customer()
+    client = login("Operator")
+    html = client.get(reverse("customers:contract", args=[customer.pk])).content.decode()
+    assert "Standard Contract of Service- Internet Service Provider" in html
+    assert '<span class="fill">KK Networks</span> having its registered office at' in html
+    assert "Office 4, Kohinoor Plaza" in html and ">Ali Khan<" in html and ">35202-1234567-1<" in html
+    assert html.count('<span class="fill">24 months</span>') == 2  # clauses 1.9 and 6.1
+    assert f"Customer ID: {customer.customer_id}" in html and "&lt;Service provider Name&gt;" not in html
+    assert AuditLog.objects.filter(action="customer.contract_print", object_id=str(customer.pk)).exists()
+
+    fake = SimpleNamespace(HTML=lambda string: SimpleNamespace(write_pdf=lambda: b"%PDF-fake"))
+    monkeypatch.setitem(sys.modules, "weasyprint", fake)
+    pdf = client.get(reverse("customers:contract_pdf", args=[customer.pk]))
+    assert pdf.content == b"%PDF-fake" and pdf["Content-Type"] == "application/pdf"
+    assert pdf["Content-Disposition"] == f'attachment; filename="contract-{customer.customer_id}.pdf"'
+
+    draft = Customer.objects.create(name="D", mobile="03001234567", cnic="35202-1111111-1", address="x",
+                                    status="draft")
+    assert client.get(reverse("customers:contract", args=[draft.pk])).status_code == 404
+    assert login("Compliance").get(reverse("customers:contract", args=[customer.pk])).status_code == 403

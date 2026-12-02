@@ -14,6 +14,10 @@
     <form method="post" action="{{ annex_a_url }}">{% csrf_token %}<input type="hidden" name="customer_id" value="{{ customer.customer_id }}"><input type="hidden" name="window" value="today">
       <button class="btn btn-outline-secondary"><i class="bi bi-journal-text" aria-hidden="true"></i> Connection logs (Annex-A)</button></form>
     {% endif %}
+    {% if can_edit %}<div class="btn-group">
+      <a class="btn btn-outline-secondary" href="{% url 'customers:contract' customer.pk %}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> Contract</a>
+      <a class="btn btn-outline-secondary" href="{% url 'customers:contract_pdf' customer.pk %}" aria-label="Contract PDF"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</a>
+    </div>{% endif %}
     {% if can_edit %}<a class="btn btn-outline-primary" href="{% url 'customers:edit' customer.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>{% endif %}
   </div>
   {% endif %}

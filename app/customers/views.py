@@ -6,13 +6,16 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from billing.models import Payment
 from core.audit import audit
+from core.models import SiteSettings
 from core.roles import ADMIN, COMPLIANCE, OPERATOR, has_role, role_required
 from customers.forms import AddressForm, BasicForm, CustomerForm, KycForm, PackageForm, ServiceForm
 from customers.models import Area, City, Customer, Package, Service
@@ -468,3 +471,41 @@ def package_edit(request, pk=None):
         messages.success(request, f"Package {package.name} saved.")
         return redirect("customers:packages")
     return render(request, "customers/package_form.html", {"form": form, "package": package})
+
+
+# ---- PTA standard contract (print and PDF) ----
+
+
+def _contract(request, pk, for_pdf=False):
+    customer = get_object_or_404(Customer.objects.select_related("city"), pk=pk)
+    if customer.is_draft:  # only registered customers sign a contract
+        raise Http404
+    site = SiteSettings.load()
+    city = customer.city or site.city
+    html = render_to_string("customers/contract.html", {
+        "customer": customer, "site": site, "place": city.name if city else "", "date": timezone.localdate(),
+        "term": site.contract_term_months, "for_pdf": for_pdf})
+    return customer, html
+
+
+@role_required(OPERATOR)
+def contract_print(request, pk):
+    customer, html = _contract(request, pk)
+    audit(request, "customer.contract_print", obj=customer)
+    return HttpResponse(html)
+
+
+@role_required(OPERATOR)
+def contract_pdf(request, pk):
+    customer, html = _contract(request, pk, for_pdf=True)
+    try:
+        from weasyprint import HTML  # lazy: needs Pango, which only the Linux server has
+
+        data = HTML(string=html).write_pdf()
+    except (ImportError, OSError):
+        messages.error(request, "PDF engine (WeasyPrint/Pango) is not available on this server; use Print.")
+        return redirect("customers:profile", pk=pk)
+    audit(request, "customer.contract_pdf", obj=customer)
+    response = HttpResponse(data, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="contract-{customer.customer_id}.pdf"'
+    return response

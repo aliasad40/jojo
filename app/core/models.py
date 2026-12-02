@@ -2,6 +2,7 @@ import re
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from core.crypto import decrypt, encrypt
@@ -66,6 +67,10 @@ class SiteSettings(models.Model):
     address = models.TextField(blank=True)
     phone = models.CharField(max_length=40, blank=True)
     email = models.EmailField(blank=True)
+    contract_term_months = models.PositiveSmallIntegerField(
+        "Contract initial term (months)", default=12, validators=[MinValueValidator(1), MaxValueValidator(120)],
+        help_text="Initial term printed on the PTA customer contract",
+    )
     # Defaults for new customers (wizard step 2). The district applies to every customer.
     city = models.ForeignKey("customers.City", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     district = models.ForeignKey(

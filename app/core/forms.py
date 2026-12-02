@@ -48,6 +48,7 @@ class CompanyForm(BootstrapMixin, forms.ModelForm):
         fields = [
             "company_name", "short_code", "logo", "login_background", "ntn", "strn",
             "prov_tax_authority", "prov_tax_reg_no", "address", "phone", "email", "city", "district",
+            "contract_term_months",
         ]  # fmt: skip
         widgets = {"address": forms.Textarea(attrs={"rows": 3})}
         help_texts = {
