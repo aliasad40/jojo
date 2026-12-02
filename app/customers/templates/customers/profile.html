@@ -7,9 +7,14 @@
       {% if customer.status == 'closed' %}{% include "customers/_status.html" with status="closed" %}{% else %}{% include "customers/_status.html" with status=service.status %}{% endif %}</h1>
     <p class="page-sub"><code>{{ service.pppoe_username }}</code> · {{ service.package.name }} · {{ customer.area }}, {{ customer.city.name }}</p>
   </div>
-  {% if can_edit %}
+  {% url 'compliance:connection_logs' as annex_a_url %}
+  {% if can_edit or can_compliance and annex_a_url %}
   <div class="page-actions">
-    <a class="btn btn-outline-primary" href="{% url 'customers:edit' customer.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+    {% if can_compliance and annex_a_url and customer.customer_id %}
+    <form method="post" action="{{ annex_a_url }}">{% csrf_token %}<input type="hidden" name="customer_id" value="{{ customer.customer_id }}"><input type="hidden" name="window" value="today">
+      <button class="btn btn-outline-secondary"><i class="bi bi-journal-text" aria-hidden="true"></i> Connection logs (Annex-A)</button></form>
+    {% endif %}
+    {% if can_edit %}<a class="btn btn-outline-primary" href="{% url 'customers:edit' customer.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>{% endif %}
   </div>
   {% endif %}
 </div>

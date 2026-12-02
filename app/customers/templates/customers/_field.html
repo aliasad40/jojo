@@ -2,6 +2,11 @@
 <div class="{{ col|default:'col-12 col-md-6' }}">
   {% if field.widget_type == 'checkbox' %}
   <div class="form-check">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
+  {% elif field.widget_type == 'radioselect' %}
+  {# Bootstrap markup per choice: rendering {{ field }} put form-check-input on the wrapper div and the choices spilled out. #}
+  <fieldset><legend class="form-label fs-6">{{ field.label }}{% if field.field.required %} *{% endif %}</legend>
+  {% for radio in field %}<div class="form-check form-check-inline">{{ radio.tag }}<label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label></div>{% endfor %}
+  </fieldset>
   {% else %}
   <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
   {{ field }}

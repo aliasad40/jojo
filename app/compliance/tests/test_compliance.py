@@ -599,7 +599,9 @@ def test_latest_view_by_default(admin_client, dirs, monkeypatch):
     assert [not_found for *_, not_found in rows] == [True, True, False]
     assert rows[2][1] == customer.pk
     html = response.content.decode()
-    assert reverse("customers:profile", args=[customer.pk]) in html and "table-warning" in html
+    # The subscriber opens Annex-B on that customer (POST, so nothing personal goes into the URL).
+    assert f'name="customer" value="{customer.pk}"' in html and reverse("compliance:annex_b") in html
+    assert "table-warning" in html
     assert 'data-label="Subscriber / User ID"' in html
     entry = AuditLog.objects.get(action="compliance.annex_a_latest")
     assert entry.after["rows"] == 3 and entry.after["window"] == "1h" and not entry.after["truncated"]
@@ -829,3 +831,21 @@ def test_annex_b_district_country_and_search(admin_client):
     assert search("nobody") == []
     assert AuditLog.objects.filter(action="compliance.annex_b_search").count() == 4
     assert admin_client.post(reverse("compliance:annex_b"), {}).context["matches"] is None  # count only
+
+
+@pytest.mark.django_db
+def test_annex_b_opens_on_one_customer(admin_client):
+    nas = make_nas()
+    make_customer(1, nas)
+    second = make_customer(2, nas, cnic="35202-2222222-2")
+    response = admin_client.post(reverse("compliance:annex_b"), {"customer": second.pk})
+    assert [c.customer_id for c in response.context["matches"]] == ["FSD-0002"]
+
+
+@pytest.mark.django_db
+def test_profile_links_to_annex_a_for_that_customer(admin_client):
+    customer = make_customer(1, make_nas())
+    html = admin_client.get(reverse("customers:profile", args=[customer.pk])).content.decode()
+    assert reverse("compliance:connection_logs") in html and 'name="customer_id" value="FSD-0001"' in html
+    response = admin_client.post(reverse("compliance:connection_logs"), {"customer_id": "FSD-0001", "window": "today"})
+    assert response.status_code == 200 and response.context["form"].cleaned_data["customer_id"] == "FSD-0001"

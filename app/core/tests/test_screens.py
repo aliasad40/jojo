@@ -528,6 +528,7 @@ def test_about_page_has_credits_disclaimer_and_urdu(client):
                  "genuine customer data", "cancellation of the licence", "about-urdu.png",
                  "لائسنس معطل یا منسوخ"):
         assert text in html
+    assert "Rendered in Nastaleeq" not in html  # template comments must not reach the page
 
 
 @pytest.mark.django_db

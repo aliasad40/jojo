@@ -92,7 +92,7 @@ def annex_b(request):
     count = matches = None
     if form.is_bound and form.is_valid():
         count = form.queryset().count()
-        if form.cleaned_data["q"].strip():  # a search shows the customers found, not only the count
+        if form.cleaned_data["q"].strip() or form.cleaned_data["customer"]:  # show who was found, not only a count
             matches = form.queryset().order_by("name")[:50]
             audit(request, "compliance.annex_b_search", after={**form.inputs(), "rows": count})
     return render(request, "compliance/annex_b.html", {"form": form, "count": count, "matches": matches})

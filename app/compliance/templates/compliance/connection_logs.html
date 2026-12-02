@@ -64,7 +64,7 @@
     <tbody>
     {% for cells, customer_pk, not_found in rows %}
     <tr{% if not_found %} class="table-warning"{% endif %}>
-      {% for label, value in cells %}<td data-label="{{ label }}">{% if forloop.counter0 == 9 and customer_pk %}<a href="{% url 'customers:profile' customer_pk %}">{{ value }}</a>{% else %}{{ value }}{% endif %}</td>{% endfor %}
+      {% for label, value in cells %}<td data-label="{{ label }}">{% if forloop.counter0 == 9 and customer_pk %}<form method="post" action="{% url 'compliance:annex_b' %}" class="d-inline">{% csrf_token %}<input type="hidden" name="customer" value="{{ customer_pk }}"><button class="btn btn-link p-0 align-baseline text-start" title="Open in Annex-B">{{ value }}</button></form>{% else %}{{ value }}{% endif %}</td>{% endfor %}
     </tr>
     {% endfor %}
     </tbody>

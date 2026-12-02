@@ -136,6 +136,8 @@ class CustomerForm(BasicForm, AddressForm):
     class Meta(BasicForm.Meta):
         fields = [key for key, _label in ANNEX_B_COLUMNS if key not in NOT_EDITABLE]
         fields.insert(fields.index("district") + 1, "coordinates")
+        fields.remove("type")
+        fields.insert(fields.index("ntn"), "type")  # Type decides whether NTN is needed: keep them together
         widgets = {**BasicForm.Meta.widgets, **AddressForm.Meta.widgets}
 
 

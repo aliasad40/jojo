@@ -297,6 +297,7 @@ def customer_profile(request, pk):
         "versions": customer.versions.select_related("changed_by"),
         "packages": Package.objects.filter(is_active=True).exclude(pk=service.package_id),
         "can_edit": has_role(request.user, OPERATOR),
+        "can_compliance": has_role(request.user, COMPLIANCE),
     }
     return render(request, "customers/profile.html", ctx)
 

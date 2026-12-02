@@ -115,6 +115,7 @@ def registered_customers():
 
 class AnnexBForm(BootstrapMixin, forms.Form):
     q = forms.CharField(required=False, max_length=120, label="Name, CNIC or Customer ID")
+    customer = forms.IntegerField(required=False, widget=forms.HiddenInput)  # from an Annex-A subscriber link
     city = forms.ModelChoiceField(queryset=City.objects.all(), required=False)
     district = forms.ModelChoiceField(queryset=District.objects.all(), required=False)
     status = forms.ChoiceField(choices=[("", "Any")] + [s for s in Customer.STATUS if s[0] != DRAFT], required=False)
@@ -129,6 +130,8 @@ class AnnexBForm(BootstrapMixin, forms.Form):
             if CNIC_RE.fullmatch(q):
                 match |= Q(cnic=validate_cnic(q))
             qs = qs.filter(match)
+        if data.get("customer"):
+            qs = qs.filter(pk=data["customer"])
         if data.get("city"):
             qs = qs.filter(city=data["city"])
         if data.get("district"):

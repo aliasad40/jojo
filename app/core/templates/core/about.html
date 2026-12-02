@@ -95,8 +95,8 @@
 <div class="panel-card urdu" lang="ur" dir="rtl">
   <div class="panel-card-head"><span>اردو</span></div>
   <div class="panel-card-body">
-    {# Rendered in Nastaleeq as a picture so every computer shows the same script, with or without Urdu fonts.
-       The same text follows for screen readers and search (core/about_urdu_text.html is the source of the picture). #}
+    {% comment %}Rendered in Nastaleeq as a picture so every computer shows the same script, with or without Urdu
+       fonts. The same text follows for screen readers and search (core/about_urdu_text.html is the source).{% endcomment %}
     <img class="img-fluid d-block mx-auto rounded" src="{% static 'img/about-urdu.png' %}" width="1000" height="1374"
          alt="About this software in Urdu: free software for PTA compliance, about the PTA, disclaimer and credits."
          loading="lazy">
