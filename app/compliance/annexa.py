@@ -465,8 +465,9 @@ def alog_flows(router, filters, start, end, limit, keep, newest_first=True, dead
             host=settings.ICPANEL_CH_HOST, port=settings.ICPANEL_CH_PORT, username=settings.ICPANEL_CH_USER,
             password=settings.ICPANEL_CH_PASSWORD, connect_timeout=5, send_receive_timeout=int(remaining) + 5)
         try:
-            result = client.query(sql, parameters=params, settings={"max_execution_time": int(remaining),
-                                                                    "readonly": 1})
+            # No per-query settings: the icpanel_ro profile is readonly=1 (ClickHouse then rejects any SET) and
+            # already caps max_execution_time; the client timeout above keeps the search inside our budget.
+            result = client.query(sql, parameters=params)
         finally:
             client.close()
     except Exception as exc:  # driver, network and server errors all mean "log server unavailable"

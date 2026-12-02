@@ -708,7 +708,9 @@ def test_alog_flows_maps_rows_in_utc(ch):
                                                                             "203.0.113.5", 40001)
     assert second.proto == "UDP" and second.dport is None and second.end is None
     _, params, ch_settings = ch.calls[0]
-    assert params["limit"] == 11 and ch_settings["readonly"] == 1 and 1 <= ch_settings["max_execution_time"] <= 100
+    # No per-query settings: a readonly=1 profile rejects them ("Setting max_execution_time is readonly").
+    assert params["limit"] == 11 and ch_settings is None
+    assert 1 <= ch.get_client.call_args.kwargs["send_receive_timeout"] <= 105
     kwargs = ch.get_client.call_args.kwargs
     assert kwargs["host"] == "127.0.0.1" and kwargs["port"] == 8123 and ch.closed
 
