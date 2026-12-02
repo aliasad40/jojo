@@ -149,7 +149,11 @@ class AnnexBForm(BootstrapMixin, forms.Form):
 
 
 class SessionHistoryForm(BootstrapMixin, forms.Form):
-    username = forms.RegexField(regex=r"^[A-Za-z0-9._@-]{1,64}$", max_length=64)
+    username = forms.RegexField(
+        regex=r"^[A-Za-z0-9._@-]{1,64}$", max_length=64, label="User",
+        # Browser-native searchable list (template's <datalist>): matches username, name or customer ID.
+        widget=forms.TextInput(attrs={"list": "session-users", "autocomplete": "off",
+                                      "placeholder": "Type a name, customer ID or username"}))
 
 
 class ArchiveForm(BootstrapMixin, forms.Form):

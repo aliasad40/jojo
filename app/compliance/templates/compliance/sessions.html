@@ -10,7 +10,8 @@
 {% include "compliance/_retention_note.html" %}
 <form method="get" class="filter-bar">
   <div class="row g-2 align-items-end">
-    {% include "compliance/_fields.html" %}
+    {% include "compliance/_fields.html" with col="col-12 col-md-6 col-lg-5" %}
+    <datalist id="session-users">{% for username, name, cid in users %}<option value="{{ username }}" label="{{ name }} · {{ cid|default:"draft" }}"></option>{% endfor %}</datalist>
     <div class="col-12 col-md-auto"><button class="btn btn-primary"><i class="bi bi-search"></i> Show</button></div>
   </div>
 </form>

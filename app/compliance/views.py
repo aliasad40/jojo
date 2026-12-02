@@ -11,7 +11,7 @@ from django.views.decorators.http import require_http_methods
 
 from core.audit import audit
 from core.roles import COMPLIANCE, role_required
-from customers.models import ANNEX_B_COLUMNS
+from customers.models import ANNEX_B_COLUMNS, Service
 from radius.models import RadAcct
 
 from . import annexa
@@ -107,7 +107,9 @@ def session_history(request):
             s.duration = timedelta(seconds=seconds) if seconds is not None else None
         audit(request, "compliance.session_history",
               after={"username": username, "rows": qs.count(), "page": page.number})
-    return render(request, "compliance/sessions.html", {"form": form, "page": page})
+    users = (Service.objects.order_by("pppoe_username")
+             .values_list("pppoe_username", "customer__name", "customer__customer_id"))
+    return render(request, "compliance/sessions.html", {"form": form, "page": page, "users": users})
 
 
 @role_required(COMPLIANCE)

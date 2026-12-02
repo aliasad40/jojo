@@ -634,6 +634,19 @@ def test_search_dispatches_alog_with_attribution_and_truncation(ch):
 
 
 @pytest.mark.django_db
+def test_session_history_lists_users_to_pick(admin_client):
+    nas = make_nas()
+    make_customer(1, nas)
+    make_session("xyz.fsd.0001", nas.ip, "100.64.0.10", T0, T0 + timedelta(hours=1))
+    url = reverse("compliance:sessions")
+    body = admin_client.get(url).content.decode()
+    assert 'list="session-users"' in body
+    assert '<option value="xyz.fsd.0001" label="Cust 1 · FSD-0001">' in body
+    page = admin_client.get(url, {"username": "xyz.fsd.0001"}).context["page"]
+    assert [s.username for s in page] == ["xyz.fsd.0001"]
+
+
+@pytest.mark.django_db
 def test_log_pages_show_one_year_retention_note(admin_client):
     for name in ("compliance:home", "compliance:sessions"):
         assert "Logs are kept for at least 1 year" in admin_client.get(reverse(name)).content.decode()
