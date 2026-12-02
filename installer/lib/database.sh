@@ -23,7 +23,8 @@ write_secrets() {  # created once, never regenerated
 write_settings() {  # follow the install answers on every run
   local hosts=${CFG[PANEL_HOST]}
   [[ ${hosts} == "${CFG[SERVER_IP]}" ]] || hosts+=",${CFG[SERVER_IP]}"
-  env_set ICPANEL_ALLOWED_HOSTS "${hosts}"
+  # "*" last: the panel also opens on any public IP:port forwarded to it (healthcheck uses the first entry).
+  env_set ICPANEL_ALLOWED_HOSTS "${hosts},*"
   env_set ICPANEL_SERVER_IP "${CFG[SERVER_IP]}"
   # ICPANEL_HSTS is set in step 11, once it is known whether a Let's Encrypt certificate is in place.
   env_set ICPANEL_DB_NAME "${DB_NAME}"

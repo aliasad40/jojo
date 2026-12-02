@@ -22,7 +22,10 @@ DEBUG = env_bool("ICPANEL_DEBUG")
 SECRET_KEY = env("ICPANEL_SECRET_KEY", required=True)
 FERNET_KEY = env("ICPANEL_FERNET_KEY", required=True)
 ALLOWED_HOSTS = [h.strip() for h in env("ICPANEL_ALLOWED_HOSTS", "localhost").split(",") if h.strip()]
-CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS]
+# "*" lets the panel open on any address, e.g. a public IP:port NAT-forwarded to :443. That is safe here: the app
+# never builds links or emails from the Host header. CSRF then relies on the same-origin check (nginx passes the
+# Host with its port), so "*" is left out of the trusted origins.
+CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS if h != "*"]
 
 INSTALLED_APPS = [
     "django.contrib.auth",
