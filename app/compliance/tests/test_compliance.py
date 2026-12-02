@@ -1,10 +1,12 @@
 import gzip
+import ipaddress
 import json
 import os
 import tarfile
 from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 from django.core.management import call_command
@@ -630,3 +632,122 @@ def test_annex_b_excludes_drafts(admin_client, dirs):
     assert "FSD-0001" in body and "FSD-0002" not in body
     assert AuditLog.objects.get(action="compliance.annex_b_export").after["rows"] == 1
     assert admin_client.post(reverse("compliance:annex_b"), {"status": ""}).context["count"] == 1
+
+
+# ---- Alog log server (ClickHouse) source ----
+
+T0_UTC = datetime(2026, 11, 30, 5, 0)  # naive UTC, as ClickHouse DateTime('UTC') may come back
+
+
+def ch_row(minute=0, proto="tcp", src="100.64.0.10", sport=51234, pub="203.0.113.5", pport=40001,
+           dst="142.250.1.1", dport=443, end=None):
+    return (T0_UTC + timedelta(minutes=minute), proto, ipaddress.IPv4Address(src), sport, ipaddress.IPv4Address(pub),
+            pport, ipaddress.IPv4Address(dst), dport, end)
+
+
+@pytest.fixture
+def ch(settings, monkeypatch):
+    settings.ICPANEL_CH_HOST = "127.0.0.1"
+    client = SimpleNamespace(rows=[], calls=[], closed=False)
+
+    def query(sql, parameters=None, settings=None):
+        client.calls.append((sql, parameters, settings))
+        return SimpleNamespace(result_rows=client.rows)
+
+    def close():
+        client.closed = True
+
+    client.query, client.close = query, close
+    get_client = mock.Mock(return_value=client)
+    monkeypatch.setattr(annexa.clickhouse_connect, "get_client", get_client)
+    client.get_client = get_client
+    return client
+
+
+def test_alog_query_is_parameterised_with_filters_pushed_down(settings):
+    flt = Filters(proto="TCP", private_ip="100.64.0.10", private_port=51234, public_ip="203.0.113.5",
+                  public_port=40001, dest_ip="142.250.1.1", dest_port=443, apps=frozenset({("tcp", 443)}))
+    sql, params = annexa.alog_query("192.168.88.1", flt, T0, T0 + timedelta(hours=1), 500)
+    for value in ("100.64.0.10", "203.0.113.5", "142.250.1.1", "192.168.88.1", "51234", "40001", "network_logs",
+                  "nat_logs", "05:00:00"):
+        assert value not in sql  # no user or config value is interpolated
+    assert "FROM {db:Identifier}.{table:Identifier}" in sql
+    for fragment in ("router_ip = {router:IPv4}", "timestamp >= {start:DateTime('UTC')}",
+                     "timestamp <= {end:DateTime('UTC')}", "protocol = {proto:String}",
+                     "private_ip = {private_ip:IPv4}", "private_port = {private_port:UInt16}",
+                     "((public_ip = {public_ip:IPv4} AND public_port = {public_port:UInt16}) OR "
+                     "(private_ip = {public_ip:IPv4} AND private_port = {public_port:UInt16}))",
+                     "dest_ip = {dest_ip:IPv4}", "dest_port = {dest_port:UInt16}",
+                     "((protocol = {app_proto0:String} AND dest_port = {app_port0:UInt16}))",
+                     "ORDER BY timestamp DESC LIMIT {limit:UInt32}"):
+        assert fragment in sql
+    assert params == {"db": "network_logs", "table": "nat_logs", "router": "192.168.88.1",
+                      "start": "2026-11-30 05:00:00", "end": "2026-11-30 06:00:00", "limit": 501, "proto": "TCP",
+                      "private_ip": "100.64.0.10", "private_port": 51234, "public_ip": "203.0.113.5",
+                      "public_port": 40001, "dest_ip": "142.250.1.1", "dest_port": 443, "app_proto0": "TCP",
+                      "app_port0": 443}
+    settings.ICPANEL_CH_TABLE = "x; DROP TABLE y"
+    sql, params = annexa.alog_query("192.168.88.1", Filters(), T0, T0 + timedelta(hours=1), 10, newest_first=False)
+    assert "DROP" not in sql and params["table"] == "x; DROP TABLE y"
+    assert "ORDER BY timestamp ASC" in sql and "protocol" not in sql.split("WHERE")[1]
+    with pytest.raises(TypeError):
+        annexa.alog_query("192.168.88.1", {"proto": "TCP"}, T0, T0, 1)
+    with pytest.raises(ValueError):
+        annexa.alog_query("1.2.3.4' OR 1=1", Filters(), T0, T0, 1)
+
+
+def test_alog_flows_maps_rows_in_utc(ch):
+    ch.rows = [ch_row(minute=5, end=T0_UTC + timedelta(minutes=9)), ch_row(minute=1, proto="udp", dport=0),
+               ch_row(minute=-1)]  # the last one is outside the window (clock rounding): dropped
+    flows = annexa.alog_flows("192.168.88.1", Filters(), T0, T0 + timedelta(hours=1), 10, lambda f: True)
+    assert len(flows) == 2
+    first, second = flows
+    assert first.start == T0 + timedelta(minutes=5) and first.end == T0 + timedelta(minutes=9)
+    assert first.start.utcoffset() == timedelta(0) and annexa.fmt_time(first.start) == "30-11-2026 10:05:00"
+    assert (first.proto, first.src, first.sport, first.pub, first.pport) == ("TCP", "100.64.0.10", 51234,
+                                                                            "203.0.113.5", 40001)
+    assert second.proto == "UDP" and second.dport is None and second.end is None
+    _, params, ch_settings = ch.calls[0]
+    assert params["limit"] == 11 and ch_settings["readonly"] == 1 and 1 <= ch_settings["max_execution_time"] <= 100
+    kwargs = ch.get_client.call_args.kwargs
+    assert kwargs["host"] == "127.0.0.1" and kwargs["port"] == 8123 and ch.closed
+
+
+def test_alog_errors_are_friendly(ch, settings):
+    def boom(*args, **kwargs):
+        raise OSError("connection refused")
+
+    ch.query = boom
+    with pytest.raises(annexa.ComplianceError, match="Log server query failed: connection refused"):
+        annexa.alog_flows("192.168.88.1", Filters(), T0, T0 + timedelta(hours=1), 10, lambda f: True)
+    with pytest.raises(annexa.ComplianceError, match="timed out"):
+        annexa.alog_flows("192.168.88.1", Filters(), T0, T0 + timedelta(hours=1), 10, lambda f: True,
+                          deadline=0)
+    settings.ICPANEL_CH_HOST = ""
+    with pytest.raises(annexa.ComplianceError, match="Log server not configured"):
+        annexa.alog_flows("192.168.88.1", Filters(), T0, T0 + timedelta(hours=1), 10, lambda f: True)
+
+
+@pytest.mark.django_db
+def test_search_dispatches_alog_with_attribution_and_truncation(ch):
+    nas = make_nas(source="alog")
+    assert make_nas(ip="192.168.88.2").annex_a_source == "ipfix"  # explicit source kept
+    make_customer(1, nas)
+    make_session("xyz.fsd.0001", nas.ip, "100.64.0.10", T0 - timedelta(hours=1))
+    ch.rows = [ch_row(minute=3), ch_row(minute=2), ch_row(minute=1)]
+    with mock.patch.object(annexa, "nfdump_flows", return_value=[]) as nfdump:
+        rows, truncated = annexa.search(Filters(), T0, T0 + timedelta(hours=1), router=nas.ip, limit=2)
+    nfdump.assert_not_called()
+    assert truncated and len(rows) == 2
+    assert rows[0][7] == "30-11-2026 10:03:00" and rows[0][8] == NOT_AVAILABLE
+    assert rows[0][9] == "FSD-0001 / xyz.fsd.0001" and rows[0][6].startswith("TCP / ")
+    assert ch.calls[0][1]["limit"] == 3
+
+
+@pytest.mark.django_db
+def test_router_sources_shown(admin_client, ch):
+    make_nas(source="alog", name="core-a")
+    make_nas(ip="192.168.88.2", source="ipfix", name="edge-b")
+    for url in (reverse("compliance:home"), reverse("compliance:connection_logs")):
+        body = admin_client.get(url).content.decode()
+        assert "core-a" in body and "Log server</span>" in body and "IPFIX flows" in body

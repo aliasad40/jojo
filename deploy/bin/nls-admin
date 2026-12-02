@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# nls-admin: Alog's admin CLI (vendor/alog/backend/app/cli.py) as user netlog, e.g.
+#   sudo nls-admin status | list-routers | archive | apply-retention --hot-days 30 --retention-months 14
+# Routers are managed by icpanel (Settings > Routers -> icpanel-nas-sync), not with add-router.
+set -Eeuo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+[[ ${EUID} -eq 0 ]] || { printf 'nls-admin: run as root (sudo nls-admin ...)\n' >&2; exit 1; }
+cd /
+# -P: do not put the current directory on sys.path.
+exec runuser -u netlog -- env NLS_CONFIG_DIR=/etc/network-log-server PYTHONPATH=/opt/network-log-server/backend \
+  /opt/network-log-server/venv/bin/python -P -m app.cli "$@"

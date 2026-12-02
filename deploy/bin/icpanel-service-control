@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# icpanel-service-control: the panel's System page restarts services and schedules reboots through this.
+#   icpanel-service-control restart <key>   restart one allow-listed service (keys below)
+#   icpanel-service-control status          one "<key>=<state>" line per key, then "reboot_scheduled=yes|no"
+#   icpanel-service-control reboot          reboot in 1 minute (shutdown -r +1)
+#   icpanel-service-control cancel-reboot   cancel a scheduled reboot (shutdown -c)
+# The panel runs it as: sudo -n /usr/local/sbin/icpanel-service-control <args>. sudoers allows any arguments,
+# so this script is the validation: a key is looked up in UNITS and only the mapped unit name reaches
+# systemctl; there is no shell eval. Every call is logged to syslog (tag icpanel-service-control).
+set -Eeuo pipefail
+umask 022
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+declare -rA UNITS=(
+  [freeradius]=freeradius.service
+  [rsyslog]=rsyslog.service
+  [chrony]=chrony.service
+  [nginx]=nginx.service
+  [icpanel-web]=icpanel-web.service
+  [icpanel-nms]=icpanel-nms.service
+  [icpanel-nfcapd]=icpanel-nfcapd.service
+  [network-log-server-receiver]=network-log-server-receiver.service
+  [network-log-server-worker]=network-log-server-worker.service
+  [redis-server]=redis-server.service
+  [clickhouse-server]=clickhouse-server.service
+  [postgresql]=postgresql.service
+)
+# Output order for status.
+readonly KEYS=(freeradius rsyslog chrony nginx icpanel-web icpanel-nms icpanel-nfcapd network-log-server-receiver
+  network-log-server-worker redis-server clickhouse-server postgresql)
+
+# Caller-supplied text goes to syslog only after unsafe characters are replaced.
+audit() {
+  local args="$*"
+  logger -t icpanel-service-control -- "user=${SUDO_USER:-$(id -un)} args=${args//[^A-Za-z0-9 _.-]/?}"
+}
+
+fail() { printf 'icpanel-service-control: %s\n' "$1" >&2; exit "${2:-1}"; }  # MESSAGE [EXIT_CODE]
+
+usage() {
+  printf 'Usage: icpanel-service-control restart <key> | status | reboot | cancel-reboot\nKeys: %s\n' \
+    "${KEYS[*]}" >&2
+  exit 64
+}
+
+need_root() { [[ ${EUID} -eq 0 ]] || fail "must run as root (sudo -n $0 ...)"; }
+
+status() {
+  local key state
+  for key in "${KEYS[@]}"; do
+    state=$(systemctl is-active "${UNITS[${key}]}" 2> /dev/null) || true
+    printf '%s=%s\n' "${key}" "${state:-unknown}"
+  done
+  if [[ -e /run/systemd/shutdown/scheduled ]]; then
+    printf 'reboot_scheduled=yes\n'
+  else
+    printf 'reboot_scheduled=no\n'
+  fi
+}
+
+restart() {
+  local key=$1
+  [[ ${key} =~ ^[a-z][a-z-]{0,39}$ && -n ${UNITS[${key}]+set} ]] || fail "unknown service key '${key//[^A-Za-z0-9_.-]/?}'" 64
+  need_root
+  if [[ ${key} == icpanel-web ]]; then
+    # The caller runs inside icpanel-web: queue the job and return before systemd stops this process.
+    systemctl restart --no-block -- "${UNITS[${key}]}"
+    printf 'restart queued: %s\n' "${key}"
+  else
+    # The panel waits at most 30 s; a slower restart keeps going in systemd after this returns non-zero.
+    timeout 25 systemctl restart -- "${UNITS[${key}]}"
+    printf 'restarted: %s\n' "${key}"
+  fi
+}
+
+main() {
+  audit "$@"
+  case "${1:-} $#" in
+    "restart 2") restart "$2" ;;
+    "status 1") status ;;
+    "reboot 1")
+      need_root
+      shutdown -r +1 "icpanel: reboot requested from the web panel"
+      printf 'reboot scheduled in 1 minute\n'
+      ;;
+    "cancel-reboot 1")
+      need_root
+      shutdown -c
+      printf 'reboot cancelled\n'
+      ;;
+    *) usage ;;
+  esac
+}
+
+main "$@"

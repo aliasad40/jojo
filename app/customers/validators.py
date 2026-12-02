@@ -1,7 +1,7 @@
 """Annex-B field validation (design v2, "Customer form and IDs")."""
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from PIL import Image
@@ -57,6 +57,25 @@ def validate_latitude(value):
 
 def validate_longitude(value):
     return _in_range(value, LNG_RANGE, "Longitude")
+
+
+COORD_STEP = Decimal("0.00000001")  # 8 decimals, about 1 mm; the model stores exactly this
+_COORDS_RE = re.compile(r"\s*(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*")
+
+
+def parse_coordinates(text):
+    """'31.559527677577364, 74.40083746190392' (as copied from Google Maps) -> (latitude, longitude), 8 decimals.
+
+    Pakistan's latitude (23-37) and longitude (60-78) ranges do not overlap, so a swapped pair is put right.
+    """
+    match = _COORDS_RE.fullmatch(text or "")
+    if not match:
+        raise ValidationError("Paste latitude, longitude from Google Maps, e.g. 31.559527677577364, 74.40083746190392.")
+    first, second = Decimal(match[1]), Decimal(match[2])
+    if LNG_RANGE[0] <= first <= LNG_RANGE[1] and LAT_RANGE[0] <= second <= LAT_RANGE[1]:
+        first, second = second, first
+    latitude, longitude = validate_latitude(first), validate_longitude(second)
+    return latitude.quantize(COORD_STEP, ROUND_HALF_UP), longitude.quantize(COORD_STEP, ROUND_HALF_UP)
 
 
 def normalize_mac(value):

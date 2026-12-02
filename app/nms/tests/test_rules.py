@@ -228,9 +228,11 @@ def test_backup_and_offsite_stale(site, settings, tmp_path):
 
 def test_flow_stale_only_for_ipfix_routers(nas, site, settings, tmp_path):
     settings.ICPANEL_FLOW_DIR = tmp_path
+    nas.annex_a_source = "ipfix"  # new routers default to alog
+    nas.save()
     with mock.patch.object(rules, "_active", return_value=True):
         rules.check_flows(site)
-        assert is_open("flow_stale", nas)  # v7 router defaults to ipfix, no files yet
+        assert is_open("flow_stale", nas)  # ipfix router, no files yet
         day = timezone.localdate()
         _touch(tmp_path / nas.ip / f"{day:%Y/%m/%d}" / f"nfcapd.{day:%Y%m%d}0000", 0.1)
         rules.check_flows(site)

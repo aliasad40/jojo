@@ -1,0 +1,13 @@
+<!-- Managed by icpanel install.sh (installer/lib/alog.sh); overwritten on every run. -->
+<clickhouse>
+    <!-- Loopback only: the receiver, worker and panel all run on this server. -->
+    <listen_host>127.0.0.1</listen_host>
+    <!-- Leave RAM for PostgreSQL, FreeRADIUS and the panel on the same server. -->
+    <max_server_memory_usage_to_ram_ratio>0.5</max_server_memory_usage_to_ram_ratio>
+    <!-- The package default keeps up to 20 GB of server logs. -->
+    <logger>
+        <level>warning</level>
+        <size>100M</size>
+        <count>5</count>
+    </logger>
+</clickhouse>

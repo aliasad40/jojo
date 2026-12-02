@@ -18,13 +18,15 @@
 # 3. NTP client -> panel server
 {% block ntp %}{% endblock %}
 
-# 4. Remote syslog -> panel server, UDP 514
-/system logging action add name=icpanel target=remote remote={{ server_ip }} remote-port=514 src-address={{ nas.ip }}
+# 4. Remote logging: firewall -> log server (Alog) UDP 514; system and ppp -> panel Router Logs UDP 5140
+/system logging action add name=icpanel-alog target=remote remote={{ server_ip }} remote-port=514 src-address={{ nas.ip }}
+/system logging action add name=icpanel target=remote remote={{ server_ip }} remote-port=5140 src-address={{ nas.ip }}
+/system logging add topics=firewall action=icpanel-alog
 /system logging add topics=system action=icpanel
 /system logging add topics=ppp action=icpanel
-/system logging add topics=firewall action=icpanel
-{% if nas.annex_a_source == "syslog" %}
-# 5. Annex-A source: syslog. Log each new NAT-ed connection of PPP subscribers only; the line includes
+{% if nas.annex_a_source == "syslog" %}/system logging add topics=firewall action=icpanel
+{% endif %}{% if nas.annex_a_source == "alog" or nas.annex_a_source == "syslog" %}
+# 5. Annex-A source: {{ nas.annex_a_source }}. Log each new NAT-ed connection of PPP subscribers only; the line includes
 #    "NAT (private:port->public:port)". action=log passes the packet on, and NAT rules stay untouched.
 #    place-before=0 puts the rules first so no earlier accept rule skips them (needs a non-empty filter list).
 /ip firewall filter add chain=forward action=log connection-state=new connection-nat-state=srcnat in-interface=all-ppp protocol=tcp log-prefix=icnat comment="icpanel: Annex-A log" place-before=0

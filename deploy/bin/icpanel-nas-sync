@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # icpanel-nas-sync: regenerate everything that depends on the router list, from the database.
-#   - ufw: 1812,1813,514,2055,123/udp from each active router; 80 open; 22 and 443 open (22 rate-limited)
-#     or limited to SiteSettings.admin_allow_list when it is set
+#   - ufw: 1812,1813,514,5140,2055,123/udp and 514/tcp from each active router; 80 open; 22 and 443 open
+#     (22 rate-limited) or limited to SiteSettings.admin_allow_list when it is set
+#   - Alog: the router list in its SQLite metadata (authorised senders on 514), then its Redis cache cleared
 #   - chrony `allow` per router, nfcapd sources, per-router flow and syslog directories
 #   - restarts FreeRADIUS (it loads clients only at start), and nfcapd/chrony when their config changed
 # Runs as root. The panel calls it through sudoers with NO arguments: it takes nothing from the caller,
@@ -17,7 +18,8 @@ readonly CHRONY_FILE=/etc/chrony/conf.d/icpanel.conf
 readonly NFCAPD_FILE=/etc/icpanel/nfcapd.sources
 readonly LOCK_FILE=/run/icpanel-nas-sync.lock
 readonly RULE_TAG=icpanel
-readonly ROUTER_PORTS=1812,1813,514,2055,123
+readonly ROUTER_UDP_PORTS=1812,1813,514,5140,2055,123  # 514 Alog (firewall), 5140 rsyslog (system, ppp)
+readonly ROUTER_TCP_PORTS=514                         # Alog also accepts syslog over TCP
 
 die()  { printf 'icpanel-nas-sync: %s\n' "$*" >&2; exit 1; }
 warn() { printf 'icpanel-nas-sync: WARN: %s\n' "$*" >&2; }
@@ -64,6 +66,44 @@ load_routers() {
     ROUTER_IPS+=("${ip}")
     ROUTER_IDENTS+=("${ident}")
   done <<< "${rows}"
+}
+
+# Alog (vendor/alog) authorises senders on 514 from its SQLite routers table; Redis set
+# nls:authorized_routers is only a cache the receiver reloads every 15 s, and rebuilds from SQLite when empty.
+readonly ALOG_PY=/opt/network-log-server/venv/bin/python
+# stdin: "<ip>\t<ident>" per active router. Adds or re-enables them, disables every other router.
+# Names are UNIQUE in Alog, and a disabled row may still hold one, so a clash falls back to "<ident>-<ip>".
+readonly ALOG_SYNC_PY='
+import sys
+from app.config import get_config
+from app.database.meta import MetadataStore
+meta = MetadataStore(get_config().paths.metadata_db)
+want = dict(line.split("\t", 1) for line in sys.stdin.read().splitlines() if line)
+rows = {r["ip_address"]: r for r in meta.list_routers()}
+for ip, r in rows.items():
+    if ip not in want and r["enabled"]:
+        meta.update_router(r["id"], enabled=False)
+names = {r["name"]: ip for ip, r in rows.items()}
+for ip, name in want.items():
+    if names.get(name, ip) != ip:
+        name = f"{name}-{ip}"
+    r = rows.get(ip)
+    if r is None:
+        meta.add_router(name, ip, "icpanel", True)
+    elif not r["enabled"] or r["name"] != name:
+        names.pop(r["name"], None)
+        meta.update_router(r["id"], name=name, enabled=True)
+    names[name] = ip
+print(f"alog: {len(want)} router(s) enabled")
+'
+
+sync_alog() {
+  if [[ ! -x ${ALOG_PY} ]]; then warn "Alog is not installed: its router list was not synced"; return 0; fi
+  local i list=""
+  for i in "${!ROUTER_IPS[@]}"; do list+="${ROUTER_IPS[i]}"$'\t'"${ROUTER_IDENTS[i]}"$'\n'; done
+  printf '%s' "${list}" | (cd / && runuser -u netlog -- env NLS_CONFIG_DIR=/etc/network-log-server \
+    PYTHONPATH=/opt/network-log-server/backend "${ALOG_PY}" -P -c "${ALOG_SYNC_PY}")
+  redis-cli DEL nls:authorized_routers > /dev/null
 }
 
 load_allow_list() {
@@ -135,7 +175,8 @@ sync_ufw() {
     ufw allow 443/tcp comment "${RULE_TAG}" > /dev/null
   fi
   for ip in "${ROUTER_IPS[@]}"; do
-    ufw allow proto udp from "${ip}" to any port "${ROUTER_PORTS}" comment "${RULE_TAG}" > /dev/null
+    ufw allow proto udp from "${ip}" to any port "${ROUTER_UDP_PORTS}" comment "${RULE_TAG}" > /dev/null
+    ufw allow proto tcp from "${ip}" to any port "${ROUTER_TCP_PORTS}" comment "${RULE_TAG}" > /dev/null
   done
   if [[ $(ufw status) == "Status: active"* ]]; then ufw reload > /dev/null; fi
 }
@@ -153,6 +194,7 @@ main() {
   sync_chrony
   sync_nfcapd
   systemctl restart freeradius
+  sync_alog
   printf 'icpanel-nas-sync: %d active router(s) synced\n' "${#ROUTER_IPS[@]}"
 }
 

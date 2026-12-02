@@ -14,7 +14,10 @@ class Nas(models.Model):
     VERSIONS = [(6, "RouterOS v6"), (7, "RouterOS v7")]
     SOURCE_IPFIX = "ipfix"
     SOURCE_SYSLOG = "syslog"
-    ANNEX_A_SOURCES = [(SOURCE_IPFIX, "IPFIX flows"), (SOURCE_SYSLOG, "Syslog srcnat logging")]
+    SOURCE_ALOG = "alog"
+    ANNEX_A_SOURCES = [
+        (SOURCE_ALOG, "Log server (Alog)"), (SOURCE_IPFIX, "IPFIX flows"), (SOURCE_SYSLOG, "Syslog srcnat logging"),
+    ]
 
     name = models.CharField(max_length=40, unique=True)
     ip = models.GenericIPAddressField(protocol="IPv4", unique=True, help_text="Static LAN IP facing the server")
@@ -38,7 +41,7 @@ class Nas(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.annex_a_source:
-            self.annex_a_source = self.SOURCE_IPFIX if self.routeros_version == 7 else self.SOURCE_SYSLOG
+            self.annex_a_source = self.SOURCE_ALOG
         super().save(*args, **kwargs)
 
     @property

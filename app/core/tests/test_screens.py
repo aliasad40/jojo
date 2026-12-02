@@ -358,3 +358,101 @@ def test_seed_initial_without_router(other_apps, monkeypatch):
     assert not Nas.objects.exists() and User.objects.filter(username="admin").exists()
     with pytest.raises(CommandError):  # all three router options or none
         call_command("seed_initial", *no_router, "--router-ip", "10.0.0.1", stdout=io.StringIO())
+
+
+@pytest.mark.django_db
+def test_seed_initial_rerun_keeps_admin_changes(other_apps, monkeypatch):
+    monkeypatch.setenv("ICPANEL_ADMIN_PASSWORD", "First-admin-pass-1")
+    call_command("seed_initial", *SEED_ARGS, stdout=io.StringIO())
+    site = SiteSettings.load()
+    site.company_name, site.short_code = "KK Networks", "kkn"
+    site.save()
+    Package.objects.filter(name="Lite").delete()
+    City.objects.filter(code="FSD").update(name="Faisalabad City")
+
+    call_command("seed_initial", *SEED_ARGS, stdout=io.StringIO())  # repair re-run of install.sh
+
+    site = SiteSettings.load()
+    assert (site.company_name, site.short_code) == ("KK Networks", "kkn")
+    assert not Package.objects.filter(name="Lite").exists() and Package.objects.count() == 4
+    assert City.objects.get(code="FSD").name == "Faisalabad City"
+
+
+# ---- System tab (services and reboot) -----------------------------------------------------------------------------
+
+HELPER = ["sudo", "-n", "/usr/local/sbin/icpanel-service-control"]
+
+
+def done(stdout="", returncode=0, stderr=""):
+    import subprocess
+
+    return subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+
+def actions(run):
+    """Helper calls other than the status read done by the redirected Settings page."""
+    return [c.args[0] for c in run.call_args_list if c.args[0][3:] != ["status"]]
+
+
+def test_status_parsing_tolerates_noise_and_failure():
+    from core import utils
+
+    with mock.patch("subprocess.run", return_value=done("freeradius=active\nnginx = failed\nevil=active\njunk\n"
+                                                         "postgresql=\n")) as run:
+        states, error = utils.service_states()
+    assert run.call_args.args[0] == [*HELPER, "status"] and run.call_args.kwargs["timeout"] == 30
+    assert "shell" not in run.call_args.kwargs
+    assert error == "" and states["freeradius"] == "active" and states["nginx"] == "failed"
+    assert "evil" not in states and states["postgresql"] == "unknown" and states["chrony"] == "unknown"
+    assert set(states) == set(utils.SERVICES)
+    with mock.patch("subprocess.run", side_effect=FileNotFoundError):
+        states, error = utils.service_states()
+    assert set(states.values()) == {"unknown"} and "not installed" in error
+
+
+@pytest.mark.django_db
+def test_system_tab_role_and_status(admin_client):
+    client = Client()
+    client.force_login(make_user("op2", OPERATOR))
+    for name in ("core:system_restart", "core:system_reboot", "core:system_cancel_reboot"):
+        assert client.post(reverse(name), {"service": "nginx", "confirm": "REBOOT"}).status_code == 403
+    assert client.get(SETTINGS, {"tab": "system"}).status_code == 403
+    with mock.patch("subprocess.run", side_effect=FileNotFoundError):
+        page = admin_client.get(SETTINGS, {"tab": "system"})
+    body = page.content.decode()
+    assert "not installed on this server" in body and "clickhouse-server" in body
+    assert "This page will disconnect for a few seconds." in body and "cannot log in for ~5 s" in body
+
+
+@pytest.mark.django_db
+def test_restart_runs_exact_argv_and_audits(admin_client):
+    with mock.patch("subprocess.run", return_value=done()) as run:
+        r = admin_client.post(reverse("core:system_restart"), {"service": "freeradius"}, follow=True)
+    assert actions(run) == [[*HELPER, "restart", "freeradius"]]
+    assert run.call_args_list[0].kwargs["timeout"] == 30
+    assert AuditLog.objects.get(action="system.restart").after == {"service": "freeradius", "ok": True}
+    assert any("restarted" in m.message for m in r.context["messages"])
+    with mock.patch("subprocess.run") as run:
+        assert admin_client.post(reverse("core:system_restart"), {"service": "sshd; reboot"}).status_code == 404
+        assert admin_client.get(reverse("core:system_restart")).status_code == 405
+    run.assert_not_called()
+    with mock.patch("subprocess.run", return_value=done(returncode=1, stderr="unit failed")):
+        r = admin_client.post(reverse("core:system_restart"), {"service": "nginx"}, follow=True)
+    row = AuditLog.objects.filter(action="system.restart").latest("at")
+    assert row.after["ok"] is False and "unit failed" in row.after["error"]
+    assert any(m.level_tag == "error" and "unit failed" in m.message for m in r.context["messages"])
+
+
+@pytest.mark.django_db
+def test_reboot_needs_typed_confirmation_and_can_be_cancelled(admin_client):
+    with mock.patch("subprocess.run", return_value=done()) as run:
+        for bad in ("", "reboot", "yes"):
+            r = admin_client.post(reverse("core:system_reboot"), {"confirm": bad}, follow=True)
+            assert any("Type REBOOT" in m.message for m in r.context["messages"])
+        assert actions(run) == []
+        assert not AuditLog.objects.filter(action="system.reboot").exists()
+        admin_client.post(reverse("core:system_reboot"), {"confirm": "REBOOT"})
+        admin_client.post(reverse("core:system_cancel_reboot"))
+    assert actions(run) == [[*HELPER, "reboot"], [*HELPER, "cancel-reboot"]]
+    assert AuditLog.objects.get(action="system.reboot").after == {"ok": True}
+    assert AuditLog.objects.get(action="system.cancel_reboot").after == {"ok": True}

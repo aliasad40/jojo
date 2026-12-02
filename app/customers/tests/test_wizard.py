@@ -41,8 +41,8 @@ def _step(pk, n):
 
 
 def _address(city, area, **extra):
-    return {"city": city.pk, "area": area.pk, "address": "Street 5", "latitude": "31.41817110",
-            "longitude": "73.07910730", **extra}
+    return {"city": city.pk, "area": area.pk, "address": "Street 5", "coordinates": "31.41817110, 73.07910730",
+            **extra}
 
 
 def _service(package, nas, **extra):
@@ -120,13 +120,16 @@ def test_step_validation(login, site, city, area, package, nas):
     pk = Customer.objects.get().pk
     lhr = City.objects.create(code="LHR", name="Lahore")
     gulberg = Area.objects.create(city=lhr, name="Gulberg")
-    response = client.post(_step(pk, 2), _address(city, gulberg, latitude="40.1", longitude=""))
+    response = client.post(_step(pk, 2), _address(city, gulberg, coordinates="40.1, 74.4"))
     assert response.status_code == 200
-    assert {"area", "latitude", "longitude"} <= set(response.context["form"].errors)
+    assert {"area", "coordinates"} <= set(response.context["form"].errors)
     assert Customer.objects.get().city is None
 
-    client.post(_step(pk, 2), _address(city, area, latitude="31.418171099999"))  # rounded to 8 decimals
-    assert Customer.objects.get().latitude == Decimal("31.41817110")
+    # Pasted from Google Maps: 15 decimals, rounded to the 8 the model keeps.
+    client.post(_step(pk, 2), _address(city, area, coordinates="31.559527677577364, 74.40083746190392"))
+    saved = Customer.objects.get()
+    assert (saved.latitude, saved.longitude) == (Decimal("31.55952768"), Decimal("74.40083746"))
+    assert client.get(_step(pk, 2)).context["form"]["coordinates"].value() == "31.55952768, 74.40083746"
     response = client.post(_step(pk, 3), _service(package, nas, pppoe_password="a b"))
     assert response.status_code == 200
     assert {"cnic_front", "cnic_back"} <= set(response.context["kform"].errors)

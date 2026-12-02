@@ -75,17 +75,18 @@ class Command(BaseCommand):
                 raise CommandError("Admin password rejected: " + " ".join(exc.messages)) from exc
 
         with transaction.atomic():
+            # First run only: after that company, cities and packages belong to Settings, and a repair
+            # re-run of install.sh must not put back defaults the admin changed or deleted.
+            if not SiteSettings.objects.exists():
+                site = SiteSettings(company_name=opts["company"].strip(), short_code=short_code)
+                site.save()
             site = SiteSettings.load()
-            site.company_name = opts["company"].strip()
-            site.short_code = short_code
-            site.save()
-
-            city, _ = City.objects.update_or_create(code=city_code, defaults={"name": opts["city_name"].strip()})
-            Area.objects.get_or_create(city=city, name="Main")
-            for name, down, up, price in PACKAGES:
-                Package.objects.get_or_create(
-                    name=name, defaults={"download_mbps": down, "upload_mbps": up, "price": Decimal(price)}
-                )
+            if not City.objects.exists():
+                city = City.objects.create(code=city_code, name=opts["city_name"].strip())
+                Area.objects.create(city=city, name="Main")
+            if not Package.objects.exists():
+                for name, down, up, price in PACKAGES:
+                    Package.objects.create(name=name, download_mbps=down, upload_mbps=up, price=Decimal(price))
 
             seed_item_types()
             seed_port_map()

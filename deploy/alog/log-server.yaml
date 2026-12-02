@@ -1,0 +1,57 @@
+# Managed by icpanel install.sh (installer/lib/alog.sh); overwritten on every run.
+# Alog (vendor/alog) as used by icpanel: receiver, worker and maintenance only (no API, UI or nginx).
+# All options: vendor/alog/config/log-server.example.yaml. Secrets are in .env (0640 root:netlog).
+
+log_level: INFO
+
+receiver:
+  udp_enabled: true
+  tcp_enabled: true
+  bind_address: 0.0.0.0
+  udp_port: 514
+  tcp_port: 514
+  workers: 0
+  so_rcvbuf: 16777216
+  max_datagram: 4096
+  push_batch: 500
+  push_interval_ms: 200
+  router_refresh_seconds: 15
+
+parser:
+  # Keep only firewall lines with a NAT translation. A router that logs every srcnat rule otherwise sends
+  # millions of useless lines (seen in production: 6 million lines, 1.3 GB in 6 hours).
+  require_nat: true
+  subscriber_from_interface: false
+
+redis:
+  host: 127.0.0.1
+  port: 6379
+  db: 0
+  queue_key: "nls:queue"
+  max_queue_length: 5000000
+
+clickhouse:
+  host: 127.0.0.1
+  port: 8123
+  user: netlog
+  database: network_logs
+  table: nat_logs
+  secure: false
+  batch_size: 20000
+  batch_interval_ms: 1000
+  insert_timeout_seconds: 60
+
+retention:
+  # Annex-A: keep at least 400 days. Recompress after 30 days, delete after 14 months.
+  hot_days: 30
+  retention_months: 14
+  # Monthly export of each closed partition (Alog's archive); kept for retention_months.
+  archive_enabled: true
+  archive_dir: /var/backups/network-log-server/archive
+  drop_after_archive: false
+
+paths:
+  data_dir: /var/lib/network-log-server
+  log_dir: /var/log/network-log-server
+  metadata_db: /var/lib/network-log-server/metadata.sqlite3
+  logo_dir: /var/lib/network-log-server/branding

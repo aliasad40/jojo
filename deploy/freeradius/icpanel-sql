@@ -23,7 +23,8 @@ sql {
 
 	read_clients = yes
 	client_table = "radius_nas"
-	client_query = "SELECT id, host(ip), host(ip), radius_secret, 'other', NULL FROM radius_nas WHERE is_active"
+	# Column order is fixed by FreeRADIUS: id, nasname, shortname, type, secret, server.
+	client_query = "SELECT id, host(ip), name, 'other', radius_secret, NULL FROM radius_nas WHERE is_active"
 
 	pool {
 		start = 2

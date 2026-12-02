@@ -31,7 +31,7 @@ from core.forms import (
 )
 from core.models import AuditLog, SiteSettings
 from core.roles import ADMIN, ALL_ROLES, role_required
-from core.utils import client_ip, run_nas_sync
+from core.utils import SERVICES, client_ip, run_nas_sync, service_control, service_states
 from customers.models import Area, City
 
 User = get_user_model()
@@ -45,6 +45,7 @@ TABS = [
     ("portmap", "Port-to-app map"),
     ("offsite", "Off-site & allow-list"),
     ("backup", "Backup status"),
+    ("system", "System"),
 ]
 TAB_ICONS = {
     "company": "bi-building",
@@ -55,6 +56,7 @@ TAB_ICONS = {
     "portmap": "bi-diagram-3",
     "offsite": "bi-cloud-arrow-up",
     "backup": "bi-database-check",
+    "system": "bi-hdd-rack",
 }
 SETTINGS_FORMS = {
     "company": CompanyForm,
@@ -146,7 +148,48 @@ def settings_view(request):
             not status["last_offsite"] or now - status["last_offsite"] > offsite_limit
         )
         ctx["backup"] = status
+    elif tab == "system":
+        states, ctx["status_error"] = service_states()
+        ctx["services"] = [(key, label, warning, states[key]) for key, (label, warning) in SERVICES.items()]
     return render(request, "core/settings.html", ctx)
+
+
+# ---- System (services and reboot) ---------------------------------------------------------------------------------
+
+SYSTEM_TAB = "?tab=system"
+
+
+def _system_action(request, action, args, details, done):
+    ok, out = service_control(*args)
+    audit(request, action, after={**details, "ok": ok, **({} if ok else {"error": out})})
+    (messages.success if ok else messages.error)(request, done if ok else out)
+    return redirect(reverse("core:settings") + SYSTEM_TAB)
+
+
+@role_required(ADMIN)
+@require_POST
+def system_restart(request):
+    key = request.POST.get("service", "")
+    if key not in SERVICES:
+        raise Http404
+    return _system_action(request, "system.restart", ["restart", key], {"service": key},
+                          f"{SERVICES[key][0]} restarted.")
+
+
+@role_required(ADMIN)
+@require_POST
+def system_reboot(request):
+    if request.POST.get("confirm", "").strip() != "REBOOT":
+        messages.error(request, "Type REBOOT to confirm.")
+        return redirect(reverse("core:settings") + SYSTEM_TAB)
+    return _system_action(request, "system.reboot", ["reboot"], {},
+                          "Server reboot scheduled in 1 minute. Use Cancel reboot to stop it.")
+
+
+@role_required(ADMIN)
+@require_POST
+def system_cancel_reboot(request):
+    return _system_action(request, "system.cancel_reboot", ["cancel-reboot"], {}, "Scheduled reboot cancelled.")
 
 
 def _crud(kind):

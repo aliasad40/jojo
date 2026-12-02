@@ -115,3 +115,24 @@ def test_kyc_file_rejects_wrong_or_fake_types(name, content):
 def test_kyc_file_too_big():
     with pytest.raises(ValidationError, match="5 MB"):
         validate_kyc_file(SimpleUploadedFile("cnic.pdf", b"%PDF-" + b"0" * (5 * 1024 * 1024)))
+
+
+@pytest.mark.parametrize("text", [
+    "31.559527677577364, 74.40083746190392",   # Google Maps copy
+    " 31.559527677577364,74.40083746190392 ",  # no space, padding
+    "31.559527677577364 74.40083746190392",    # space only
+    "31.559527677577364; 74.40083746190392",
+    "74.40083746190392, 31.559527677577364",   # swapped: ranges never overlap in Pakistan
+])
+def test_parse_coordinates_accepts_google_maps_copy(text):
+    from customers.validators import parse_coordinates
+
+    assert parse_coordinates(text) == (Decimal("31.55952768"), Decimal("74.40083746"))
+
+
+@pytest.mark.parametrize("text", ["", "31.5", "abc, def", "31.5, 74.4, 10", "51.5, 0.12", "31.5 N, 74.4 E"])
+def test_parse_coordinates_rejects_bad_input(text):
+    from customers.validators import parse_coordinates
+
+    with pytest.raises(ValidationError):
+        parse_coordinates(text)

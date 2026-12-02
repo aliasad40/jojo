@@ -15,7 +15,7 @@ Shared names that every part of the project relies on. `docs/design-v2.md` says 
 
 ### Environment variables (`/etc/icpanel/icpanel.env`)
 
-`ICPANEL_SECRET_KEY`, `ICPANEL_FERNET_KEY`, `ICPANEL_ALLOWED_HOSTS` (comma list), `ICPANEL_DB_NAME`, `ICPANEL_DB_USER`, `ICPANEL_DB_PASSWORD`, `ICPANEL_DB_HOST`, `ICPANEL_DB_PORT`, `ICPANEL_SERVER_IP`, `ICPANEL_HSTS` (1 with Let's Encrypt), `ICPANEL_STATIC_ROOT`, `ICPANEL_MEDIA_ROOT`, `ICPANEL_FLOW_DIR`, `ICPANEL_SYSLOG_DIR`, `ICPANEL_ARCHIVE_DIR`, `ICPANEL_INTEGRITY_DIR`, `ICPANEL_BACKUP_DIR`, `ICPANEL_LOCAL_RADIUS_SECRET` (localhost RADIUS client for the self-test), `ICPANEL_SELFTEST_PASSWORD`. Tests use `icpanel.settings_test` (SQLite unless `ICPANEL_DB_ENGINE=postgresql`).
+`ICPANEL_SECRET_KEY`, `ICPANEL_FERNET_KEY`, `ICPANEL_ALLOWED_HOSTS` (comma list), `ICPANEL_DB_NAME`, `ICPANEL_DB_USER`, `ICPANEL_DB_PASSWORD`, `ICPANEL_DB_HOST`, `ICPANEL_DB_PORT`, `ICPANEL_SERVER_IP`, `ICPANEL_HSTS` (1 with Let's Encrypt), `ICPANEL_STATIC_ROOT`, `ICPANEL_MEDIA_ROOT`, `ICPANEL_FLOW_DIR`, `ICPANEL_SYSLOG_DIR`, `ICPANEL_ARCHIVE_DIR`, `ICPANEL_INTEGRITY_DIR`, `ICPANEL_BACKUP_DIR`, `ICPANEL_LOCAL_RADIUS_SECRET` (localhost RADIUS client for the self-test), `ICPANEL_SELFTEST_PASSWORD`, and the Alog NAT log store (read-only): `ICPANEL_CH_HOST` (127.0.0.1; empty = not configured), `ICPANEL_CH_PORT` (8123, HTTP), `ICPANEL_CH_USER` (`icpanel_ro`: readonly=1, SELECT on the table only, max_execution_time 60 s; per-query settings are refused), `ICPANEL_CH_PASSWORD`, `ICPANEL_CH_DATABASE` (`network_logs`), `ICPANEL_CH_TABLE` (`nat_logs`). Tests use `icpanel.settings_test` (SQLite unless `ICPANEL_DB_ENGINE=postgresql`).
 
 ## Django apps and owners
 
@@ -74,7 +74,20 @@ Templates extend `base.html` and fill `{% block title %}` and `{% block content 
 
 ## Files written by the panel, read by root helpers
 
-`icpanel-nas-sync` (root, via sudoers, no arguments) reads routers with `SELECT name, ip FROM radius_nas WHERE is_active` and regenerates ufw rules, chrony `allow`, the nfcapd source list and restarts FreeRADIUS and nfcapd. The panel calls `sudo -n /usr/local/sbin/icpanel-nas-sync` after a router is added, edited or removed.
+`icpanel-nas-sync` (root, via sudoers, no arguments) reads routers with `SELECT name, ip FROM radius_nas WHERE is_active` and regenerates ufw rules, chrony `allow`, the nfcapd source list and restarts FreeRADIUS and nfcapd. The panel calls `sudo -n /usr/local/sbin/icpanel-nas-sync` after a router is added, edited or removed. It also writes the active routers into Alog's SQLite routers table (added/enabled by IP, others disabled) and deletes the Redis set `nls:authorized_routers`, so the Alog receiver accepts the new list within 15 s.
+
+`icpanel-service-control` (root, via sudoers, any arguments; the helper validates them and logs every call to syslog with tag `icpanel-service-control`). Call it as `sudo -n /usr/local/sbin/icpanel-service-control <args>`:
+
+| Args | Effect | Output |
+| --- | --- | --- |
+| `status` | none | one `<key>=<state>` line per key (`systemctl is-active` state: active, inactive, failed, activating, unknown...), then `reboot_scheduled=yes\|no` |
+| `restart <key>` | `systemctl restart` (waits up to 25 s; `icpanel-web` uses `--no-block` so the calling request survives) | `restarted: <key>` or `restart queued: icpanel-web` |
+| `reboot` | `shutdown -r +1 "icpanel: reboot requested from the web panel"` | `reboot scheduled in 1 minute` |
+| `cancel-reboot` | `shutdown -c` | `reboot cancelled` |
+
+Keys: `freeradius`, `rsyslog`, `chrony`, `nginx`, `icpanel-web`, `icpanel-nms`, `icpanel-nfcapd`, `network-log-server-receiver`, `network-log-server-worker`, `redis-server`, `clickhouse-server`, `postgresql`. Exit 0 on success, 64 for an unknown key or bad usage, 1 when not root, otherwise systemctl's code.
+
+MikroTik script contract (`.rsc` templates): remote syslog topic `firewall` → server UDP 514 (Alog), topics `system,ppp` → server UDP 5140 (rsyslog), `src-address` = router IP.
 
 ## Data files
 
@@ -82,5 +95,5 @@ Templates extend `base.html` and fill `{% block title %}` and `{% block content 
 | --- | --- | --- |
 | `${ICPANEL_FLOW_DIR}/<router-ip>/YYYY/MM/DD/nfcapd.YYYYMMDDhhmm` | `icpanel-nfcapd.service` (`-S 1` sub-dirs, `-z=lz4`) | nfdump |
 | `/var/lib/icpanel/offsite.stamp` | `installer/offsite.sh` after a successful sync | empty; mtime = last good sync |
-| `${ICPANEL_SYSLOG_DIR}/<router-ip>/YYYY-MM-DD.log` → `.log.gz` after the day | rsyslog, gzip by `integrity_run` | RFC3164 lines prefixed by receive time `YYYY-MM-DDThh:mm:ss+05:00` |
+| `${ICPANEL_SYSLOG_DIR}/<router-ip>/YYYY-MM-DD.log` → `.log.gz` after the day | rsyslog (UDP 5140), gzip by `integrity_run` | RFC3164 lines prefixed by receive time `YYYY-MM-DDThh:mm:ss+05:00` |
 | `${ICPANEL_INTEGRITY_DIR}/manifest.log` | `integrity_run` | one JSON object per line, hash-chained |

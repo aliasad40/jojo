@@ -3,7 +3,7 @@
 
 readonly PACKAGES=(
   postgresql freeradius freeradius-postgresql freeradius-utils nfdump rsyslog chrony nginx age
-  python3-venv ufw zstd rsync openssl curl iputils-ping openssh-client
+  python3-venv ufw zstd rsync openssl curl iputils-ping openssh-client gnupg
   # WeasyPrint runtime libraries
   libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
 )

@@ -8,20 +8,24 @@ step_finish() {
 }
 
 mikrotik_line() {
-  if [[ -s ${MIKROTIK_SCRIPT} ]]; then
-    printf '%s\n%s' "${MIKROTIK_SCRIPT}" \
-      "                   Import it from a Safe Mode session, after taking an /export."
+  local routers
+  routers=$(db_query "SELECT count(*) FROM radius_nas" 2> /dev/null || echo 0)
+  if (( routers > 0 )); then
+    printf '%s' "Settings > Routers > Script (one per router); import from a Safe Mode session after an /export"
   else
-    printf '%s' "none yet: add routers in Settings > Routers, then Download script"
+    printf '%s' "none yet: add routers in Settings > Routers, then download the script there"
   fi
 }
 
+# The password is shown only on the run that created the admin; later runs never change or reveal it.
 admin_password_line() {
-  if [[ -s ${ADMIN_PASSWORD_FILE} ]]; then
+  if (( ${ADMIN_CREATED:-0} )) && [[ -s ${ADMIN_PASSWORD_FILE} ]]; then
     printf '%s\n%s' "$(cat "${ADMIN_PASSWORD_FILE}")  (also in ${ADMIN_PASSWORD_FILE})" \
       "                   Log in, change it under Users, then delete that file."
-  else
+  elif (( ${ADMIN_CREATED:-0} )); then
     printf '%s' "the one you entered"
+  else
+    printf '%s' "unchanged (change it in the panel under Users)"
   fi
 }
 

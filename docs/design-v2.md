@@ -52,7 +52,8 @@ Everything runs on one Ubuntu 26.04 server. The server and the MikroTik sit on t
  │ LAN 10.0.0.1         │                        │                                           │
  │  RADIUS auth/acct ───┼── 1812/1813 ──────────▶│ FreeRADIUS 3.2 (rlm_sql) ─┐                │
  │  IPFIX ──────────────┼── 2055 ───────────────▶│ nfcapd → flows/<router-ip>/│               │
- │  syslog ─────────────┼── 514 ────────────────▶│ rsyslog → syslog/<router-ip>/              │
+ │  syslog sys/ppp ─────┼── 5140 ───────────────▶│ rsyslog → syslog/<router-ip>/              │
+ │  syslog firewall ────┼── 514 ────────────────▶│ Alog receiver → Redis → ClickHouse (NAT)   │
  │  NTP client ─────────┼── 123 ────────────────▶│ chrony                     │               │
  │  API 8728/8729 ◀─────┼────────────────────────│ NMS poller ────────────────┤               │
  │  CoA/Disconnect 3799◀┼────────────────────────│ radclient (from panel)     ▼               │
@@ -75,7 +76,8 @@ Workers, the NMS poller and the web panel all use PostgreSQL. The panel also rea
 | AAA | FreeRADIUS 3.2 with rlm\_sql (PostgreSQL) | PPPoE authentication and accounting | 1812, 1813/UDP from router IPs |
 | CoA client | radclient (freeradius-utils) | Disconnect and speed change | to router 3799/UDP |
 | Flow collector | nfdump (nfcapd) | Receives IPFIX, writes compressed 5-minute files, one directory per router | 2055/UDP from router IPs |
-| Syslog | rsyslog | Router logs into per-router daily files | 514/UDP from router IPs |
+| Syslog | rsyslog | Router logs (topics system, ppp) into per-router daily files (Router Logs) | 5140/UDP from router IPs |
+| NAT logs | Alog (vendor/alog): receiver, worker, maintenance + Redis + ClickHouse | Firewall NAT lines (`parser.require_nat`) into ClickHouse `network_logs.nat_logs`, 14 months, monthly archive; the panel reads them as `icpanel_ro` | 514/UDP and 514/TCP from router IPs |
 | Time | chrony | NTP server for routers, NTP client upstream | 123/UDP from router IPs |
 | NMS poller | Python + RouterOS API (librouteros) | Device health checks every 60 s | to router 8728 or 8729/TCP |
 | Workers | systemd services and timers | Billing, expiry, session hygiene, integrity, retention, backup, off-site sync | none |
@@ -206,7 +208,7 @@ Settings > Routers > "Download MikroTik script" produces an `.rsc` file for that
 1. RADIUS server = server IP for service `ppp`, `src-address` = router IP (`nas.ip`); `radius incoming` accepted on 3799 (CoA and Disconnect).
 2. PPP AAA: use RADIUS, accounting on, interim update 5 minutes.
 3. NTP client pointing to the server IP.
-4. Remote syslog action to the server IP, UDP 514, `src-address` = router IP, for system, PPP and firewall topics.
+4. Remote syslog actions, `src-address` = router IP: topic firewall → server UDP 514 (Alog receiver, NAT logs), topics system and ppp → server UDP 5140 (rsyslog, Router Logs).
 5. Traffic Flow on (all interfaces), IPFIX target = server IP UDP 2055, `src-address` = router IP, with NAT source address and port fields enabled.
 6. A read-only `icpanel` user group and user for the API, with API service limited to the server IP.
 
@@ -415,19 +417,20 @@ Logo, NTN, STRN, tax registration and the off-site target are set later in Setti
 
 **Steps**
 
-1. Preflight: Ubuntu 26.04, run as root, at least 4 GB RAM and 40 GB free, apt reachable, ports 1812, 1813, 514, 2055 free.
+1. Preflight: Ubuntu 26.04, run as root, at least 4 GB RAM and 40 GB free, apt reachable, ports 1812, 1813, 514 (UDP and TCP), 5140, 2055 free (or held by our own services on a re-run).
 2. Set timezone Asia/Karachi. Install packages: postgresql, freeradius, freeradius-postgresql, freeradius-utils, nfdump, rsyslog, chrony, nginx, age, python3-venv, WeasyPrint dependencies, ufw.
 3. Create the `icpanel` system user and the directories listed under Architecture.
 4. PostgreSQL: create database and user, random password into `/etc/icpanel/icpanel.env`, load the FreeRADIUS schema.
+   4b. Alog (`installer/lib/alog.sh`): ClickHouse (packages.clickhouse.com, loopback only, users `netlog` and read-only `icpanel_ro`) and Redis (AOF, noeviction, loopback); Alog code and venv in `/opt/network-log-server`, config in `/etc/network-log-server`, `nls-admin init-db`; only the receiver, worker and maintenance timer run (no Alog API, UI or nginx site).
 5. App: venv, pip install from pinned `requirements.txt`, migrate (including the audit\_log no-update/no-delete trigger), seed (settings, city, packages, item types, port map, admin user, self-test user), collect static files.
 6. Network check: the server LAN IP is static (netplan, not DHCP) and the first router IP answers ping.
 7. FreeRADIUS: enable sql module, custom `client_query`, `read_clients`, sql in authorize, accounting, session and post-auth, custom `simul_count_query` and session-hygiene accounting queries; restart; self-test with `radtest`.
 8. nfcapd systemd unit on UDP 2055 with one source per router (`-n <name>,<router-ip>,/var/lib/icpanel/flows/<router-ip>`), 5-minute rotation, compression. Deletion is done only by the retention job.
-9. rsyslog: UDP 514 into `/var/log/icpanel/syslog/<fromhost-ip>/<date>.log` (dynamic file template). No logrotate for these files; the integrity job compresses them.
+9. rsyslog: UDP 5140 into `/var/log/icpanel/syslog/<fromhost-ip>/<date>.log` (dynamic file template). No logrotate for these files; the integrity job compresses them.
 10. chrony: serve NTP to router IPs only.
 11. nginx with TLS, Gunicorn unit, worker units and timers, `OnFailure=` alert hook on every unit.
-12. ufw: 1812, 1813, 514, 2055, 123/UDP only from router IPs; 80 open (redirect and Let's Encrypt); 22 and 443 open, or limited to the admin allow-list when set. SSH password login disabled if a key is present.
-13. `icpanel-nas-sync`: a small root helper allowed through sudoers that takes **no arguments**; it reads the `nas` table itself and regenerates the nfcapd source list, chrony allow and ufw rules, then restarts FreeRADIUS and nfcapd. The panel calls it after a router is added or edited.
+12. ufw: 1812, 1813, 514, 5140, 2055, 123/UDP and 514/TCP only from router IPs; 80 open (redirect and Let's Encrypt); 22 and 443 open, or limited to the admin allow-list when set. SSH settings are left to the admin (the installer never turns off password login).
+13. `icpanel-nas-sync`: a small root helper allowed through sudoers that takes **no arguments**; it reads the `nas` table itself and regenerates the nfcapd source list, chrony allow and ufw rules, then restarts FreeRADIUS and nfcapd, and syncs the router list into Alog's SQLite (clearing its Redis cache). The panel calls it after a router is added or edited. A second helper, `icpanel-service-control`, restarts allow-listed services and schedules reboots for the System page.
 14. Backup key: generate an `age` key pair, keep only the public key in `/etc/icpanel`; save the private key to `/root/icpanel-backup-key.txt` and print a warning to copy it off the server and delete it (the dashboard warns while it is still there).
 15. Health check, then print the panel URL, the admin login and the path of the MikroTik script.
 

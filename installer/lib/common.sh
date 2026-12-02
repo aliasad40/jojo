@@ -26,6 +26,18 @@ readonly BACKUP_PRIVATE_KEY=/root/icpanel-backup-key.txt
 readonly DB_NAME=icpanel
 readonly DB_USER=icpanel
 
+# Alog log server (vendor/alog, installed by installer/lib/alog.sh): firewall NAT logs into ClickHouse.
+readonly ALOG_HOME=/opt/network-log-server
+readonly ALOG_ETC=/etc/network-log-server
+readonly ALOG_ENV=/etc/network-log-server/.env
+readonly ALOG_DATA=/var/lib/network-log-server
+readonly ALOG_LOG_DIR=/var/log/network-log-server
+readonly ALOG_BACKUP_DIR=/var/backups/network-log-server
+readonly ALOG_UNITS=(network-log-server-receiver.service network-log-server-worker.service
+  network-log-server-maintenance.timer)
+readonly NLS_ADMIN=/usr/local/sbin/nls-admin
+readonly SERVICE_CONTROL=/usr/local/sbin/icpanel-service-control
+
 log()  { printf '==> %s\n' "$*"; }
 warn() { printf 'WARN: %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -129,6 +141,13 @@ render() {
   fi
   chmod "${mode}" "${dest}"
   chown "${owner}" "${dest}"
+}
+
+# One ClickHouse query over HTTP on loopback. The password goes through stdin (curl -K -), never argv.
+# Usage: ch_query USER PASSWORD SQL   (USER is a plain name, PASSWORD hex)
+ch_query() {
+  printf 'header = "X-ClickHouse-User: %s"\nheader = "X-ClickHouse-Key: %s"\n' "$1" "$2" \
+    | curl -fsS --max-time 30 -K - --data-binary "$3" http://127.0.0.1:8123/
 }
 
 # psql as the postgres superuser (peer auth, no password). cd / avoids "could not change directory".

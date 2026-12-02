@@ -1,0 +1,52 @@
+<!-- Managed by icpanel install.sh (installer/lib/alog.sh); overwritten on every run.
+     Passwords are in /etc/network-log-server/.env (netlog, icpanel_ro) and
+     /etc/network-log-server/clickhouse-default.password (default, root only). -->
+<clickhouse>
+    <profiles>
+        <!-- The panel's search/reports: read-only, bounded. readonly=1 also forbids per-query settings. -->
+        <icpanel_ro>
+            <readonly>1</readonly>
+            <max_execution_time>60</max_execution_time>
+            <max_memory_usage>2000000000</max_memory_usage>
+        </icpanel_ro>
+    </profiles>
+    <users>
+        <!-- The package creates "default" with no password; lock it with one. -->
+        <default>
+            <password remove="1"/>
+            <password_sha256_hex>@DEFAULT_HASH@</password_sha256_hex>
+            <networks replace="replace">
+                <ip>127.0.0.1</ip>
+                <ip>::1</ip>
+            </networks>
+        </default>
+        <!-- Alog receiver/worker/maintenance and nls-admin init-db. -->
+        <netlog>
+            <password_sha256_hex>@NETLOG_HASH@</password_sha256_hex>
+            <networks>
+                <ip>127.0.0.1</ip>
+                <ip>::1</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT ALL ON network_logs.*</query>
+                <!-- Alog's storage stats and retention read the table's parts. -->
+                <query>GRANT SELECT ON system.parts</query>
+            </grants>
+        </netlog>
+        <!-- icpanel (Django): SELECT on the NAT log table only. -->
+        <icpanel_ro>
+            <password_sha256_hex>@RO_HASH@</password_sha256_hex>
+            <networks>
+                <ip>127.0.0.1</ip>
+                <ip>::1</ip>
+            </networks>
+            <profile>icpanel_ro</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT SELECT ON network_logs.nat_logs</query>
+            </grants>
+        </icpanel_ro>
+    </users>
+</clickhouse>

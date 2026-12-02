@@ -173,17 +173,27 @@ def test_selftest(monkeypatch, run):
 
 @pytest.mark.django_db
 def test_script_v6_vs_v7(nas):
+    nas.annex_a_source = "ipfix"
+    ipfix = render_mikrotik_script(nas)
+    assert "traffic-flow target add dst-address=192.168.88.10 port=2055 version=ipfix src-address=10.0.0.1" in ipfix
+    assert "icnat" not in ipfix
+
+    nas.annex_a_source = "alog"
     v7 = render_mikrotik_script(nas)
-    assert "servers=192.168.88.10" in v7 and "primary-ntp" not in v7
-    assert "traffic-flow target add dst-address=192.168.88.10 port=2055 version=ipfix src-address=10.0.0.1" in v7
-    assert "icnat" not in v7
+    assert "servers=192.168.88.10" in v7 and "primary-ntp" not in v7 and "traffic-flow" not in v7
     assert f'secret="{SECRET}" src-address=10.0.0.1' in v7 and 'password="apiPass123"' in v7
-    for topic in ("system", "ppp", "firewall"):
-        assert f"/system logging add topics={topic} action=icpanel" in v7
+    assert "action add name=icpanel-alog target=remote remote=192.168.88.10 remote-port=514 src-address=10.0.0.1" in v7
+    assert "action add name=icpanel target=remote remote=192.168.88.10 remote-port=5140 src-address=10.0.0.1" in v7
+    assert "/system logging add topics=firewall action=icpanel-alog" in v7
+    lines = v7.splitlines()
+    assert "/system logging add topics=firewall action=icpanel" not in lines  # firewall goes to Alog only
+    for topic in ("system", "ppp"):
+        assert f"/system logging add topics={topic} action=icpanel" in lines
+    assert "icnat" in v7  # alog source keeps the two forward-chain PPP log rules
 
     v6 = Nas(name="old1", ip="10.0.0.6", routeros_version=6, radius_secret="x")
     v6.save()
-    assert v6.annex_a_source == "syslog"
+    assert v6.annex_a_source == "alog"  # new routers of both versions default to the log server
     text = render_mikrotik_script(v6)
     assert "primary-ntp=192.168.88.10" in text and "servers=" not in text
     assert "/ip firewall nat" not in text  # NAT rules are never touched
@@ -195,6 +205,7 @@ def test_script_v6_vs_v7(nas):
     nas.annex_a_source = "syslog"
     text = render_mikrotik_script(nas)
     assert "servers=192.168.88.10" in text and "icnat" in text and "traffic-flow" not in text
+    assert "/system logging add topics=firewall action=icpanel" in text.splitlines()  # file source keeps a copy
 
 
 @pytest.mark.django_db
@@ -239,7 +250,7 @@ def test_router_screens(login, run, make_customer, nas):
     run.return_value = completed("", returncode=1)  # helper fails: warning, no crash
     response = client.post(reverse("radius:router_create"), data, follow=True)
     edge = Nas.objects.get(name="edge3")
-    assert len(edge.radius_secret) == 24 and len(edge.api_password) == 24 and edge.annex_a_source == "syslog"
+    assert len(edge.radius_secret) == 24 and len(edge.api_password) == 24 and edge.annex_a_source == "alog"
     assert run.call_args.args[0] == ["sudo", "-n", "/usr/local/sbin/icpanel-nas-sync"]
     assert run.call_args.kwargs["timeout"] == 60
     assert any("icpanel-nas-sync failed" in str(m) for m in response.context["messages"])

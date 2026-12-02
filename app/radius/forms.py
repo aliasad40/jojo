@@ -18,7 +18,7 @@ class NasForm(forms.ModelForm):
         ]
         labels = {"ip": "IP address", "routeros_version": "RouterOS version", "annex_a_source": "Annex-A source",
                   "api_user": "API user", "api_port": "API port", "api_tls": "API over TLS (api-ssl)"}
-        help_texts = {"annex_a_source": "Leave empty for the default: IPFIX on v7, syslog on v6."}
+        help_texts = {"annex_a_source": "Leave empty for the default: Log server (Alog)."}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

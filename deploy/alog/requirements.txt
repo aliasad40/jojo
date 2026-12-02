@@ -1,0 +1,13 @@
+# Alog runtime for icpanel (receiver, worker, maintenance, nls-admin), installed into
+# /opt/network-log-server/venv by installer/lib/alog.sh instead of vendor/alog/backend/requirements.txt:
+# those pins (pydantic 2.10, Pillow 11, clickhouse-connect 0.8) have no wheels for Ubuntu 26.04's Python 3.14,
+# and the web API deps (fastapi, uvicorn, Pillow, python-multipart, psutil) are not needed: icpanel does
+# not run Alog's API or UI. Bumped to the nearest versions with cp314 manylinux wheels.
+# shortcut: transitive deps are not pinned; generate a hash-locked file in CI together with requirements.txt.
+pydantic==2.12.5
+PyYAML==6.0.3
+redis==5.2.1
+msgpack==1.1.2
+clickhouse-connect==0.10.0
+argon2-cffi==23.1.0
+PyJWT==2.10.1

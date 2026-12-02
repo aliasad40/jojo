@@ -39,7 +39,13 @@ seed_app() {
   if [[ -n ${CFG[ROUTER_IP]} ]]; then
     args+=(--router-name "${CFG[ROUTER_NAME]}" --router-ip "${CFG[ROUTER_IP]}" --router-version "${CFG[ROUTER_VERSION]}")
   fi
-  ICPANEL_ADMIN_PASSWORD=${CFG[ADMIN_PASSWORD]} as_icpanel seed_initial "${args[@]}"
+  local out
+  out=$(ICPANEL_ADMIN_PASSWORD=${CFG[ADMIN_PASSWORD]} as_icpanel seed_initial "${args[@]}")
+  printf '%s\n' "${out}"
+  # The summary (finish.sh) shows the admin password only on the run that created the admin.
+  # shellcheck disable=SC2034
+  [[ ${out} == *"Admin ${CFG[ADMIN_USER]} created."* ]] && ADMIN_CREATED=1
+  return 0
 }
 
 # seed_initial has no allow-list option; an empty answer keeps whatever Settings already holds.

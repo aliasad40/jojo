@@ -1,2 +1,5 @@
-# Managed by icpanel install.sh. The panel may run the router sync helper as root, with no arguments ("").
+# Managed by icpanel install.sh.
+# The panel may run the router sync helper as root, with no arguments ("").
 icpanel ALL=(root) NOPASSWD: /usr/local/sbin/icpanel-nas-sync ""
+# Service restart/status and reboot from the System page; any arguments, the helper validates them.
+icpanel ALL=(root) NOPASSWD: /usr/local/sbin/icpanel-service-control

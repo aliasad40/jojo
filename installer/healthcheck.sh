@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Health check: services, ports, HTTPS, RADIUS self-test, routers, disk, clock, flows, accounting,
-# backups and off-site sync. Prints PASS/WARN/FAIL lines; exits 1 when anything FAILs.
+# Health check: services (panel and Alog), ports, HTTPS, ClickHouse, RADIUS self-test, routers, disk, clock,
+# flows, accounting, backups and off-site sync. Prints PASS/WARN/FAIL lines; exits 1 when anything FAILs.
 set -Eeuo pipefail
 
 LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/lib" && pwd)
@@ -16,7 +16,8 @@ minutes_since() { printf '%s' $(( ($(date +%s) - $1) / 60 )); }  # $1 = epoch se
 
 check_services() {
   local unit
-  local -a units=(postgresql freeradius nginx rsyslog chrony icpanel-web icpanel-nms)
+  local -a units=(postgresql freeradius nginx rsyslog chrony icpanel-web icpanel-nms redis-server clickhouse-server
+    network-log-server-receiver network-log-server-worker)
   # nfcapd runs only while an active router exists (icpanel-nas-sync stops it otherwise).
   if grep -q 'NFCAPD_SOURCES="-n' /etc/icpanel/nfcapd.sources 2> /dev/null; then units+=(icpanel-nfcapd); fi
   for unit in "${units[@]}"; do
@@ -29,15 +30,41 @@ check_services() {
       fail "timer icpanel-${unit} is not active"
     fi
   done
+  if systemctl is-active --quiet network-log-server-maintenance.timer; then
+    pass "timer network-log-server-maintenance"
+  else
+    fail "timer network-log-server-maintenance is not active"
+  fi
   if db_query "SELECT 1" > /dev/null 2>&1; then pass "database answers"; else fail "database does not answer"; fi
+}
+
+# The panel's view of the Alog NAT logs: ClickHouse as the read-only user, rows from the last hour.
+check_clickhouse() {
+  local user password table rows
+  user=$(env_get ICPANEL_CH_USER)
+  password=$(env_get ICPANEL_CH_PASSWORD)
+  table="$(env_get ICPANEL_CH_DATABASE).$(env_get ICPANEL_CH_TABLE)"
+  if [[ -z ${user} || -z ${password} ]]; then
+    fail "ICPANEL_CH_USER / ICPANEL_CH_PASSWORD missing in ${ENV_FILE}"
+    return 0
+  fi
+  if [[ $(ch_query "${user}" "${password}" 'SELECT 1' 2> /dev/null) == 1 ]]; then
+    pass "ClickHouse answers as ${user}"
+  else
+    fail "ClickHouse does not answer as ${user}"
+    return 0
+  fi
+  rows=$(ch_query "${user}" "${password}" \
+    "SELECT count() FROM ${table} WHERE timestamp > now() - INTERVAL 1 HOUR" 2> /dev/null || printf 'unknown')
+  printf 'INFO  NAT log rows inserted in the last hour: %s\n' "${rows}"
 }
 
 check_ports() {
   local port
-  for port in 1812 1813 514 2055 123; do
+  for port in 1812 1813 514 5140 2055 123; do
     if [[ -n $(ss -Hlun "sport = :${port}") ]]; then pass "UDP ${port} listening"; else fail "UDP ${port} not listening"; fi
   done
-  for port in 80 443; do
+  for port in 80 443 514; do
     if [[ -n $(ss -Hltn "sport = :${port}") ]]; then pass "TCP ${port} listening"; else fail "TCP ${port} not listening"; fi
   done
 }
@@ -136,6 +163,7 @@ main() {
   [[ ${EUID} -eq 0 ]] || die "Run as root"
   check_services
   check_ports
+  check_clickhouse
   check_https
   check_radius
   check_routers

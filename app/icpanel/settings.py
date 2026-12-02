@@ -138,6 +138,14 @@ ICPANEL_BACKUP_DIR = Path(env("ICPANEL_BACKUP_DIR", "/var/backups/icpanel"))
 ICPANEL_SERVER_IP = env("ICPANEL_SERVER_IP", "127.0.0.1")
 ICPANEL_RETENTION_DAYS = 400
 
+# Alog log server (ClickHouse), read-only, for routers with annex_a_source=alog. Unset host = not configured.
+ICPANEL_CH_HOST = env("ICPANEL_CH_HOST", "")
+ICPANEL_CH_PORT = int(env("ICPANEL_CH_PORT", "8123"))
+ICPANEL_CH_USER = env("ICPANEL_CH_USER", "default")
+ICPANEL_CH_PASSWORD = env("ICPANEL_CH_PASSWORD", "")
+ICPANEL_CH_DATABASE = env("ICPANEL_CH_DATABASE", "network_logs")
+ICPANEL_CH_TABLE = env("ICPANEL_CH_TABLE", "nat_logs")
+
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = False  # nginx redirects HTTP to HTTPS

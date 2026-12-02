@@ -1,4 +1,3 @@
-from decimal import Decimal
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -7,16 +6,14 @@ from django.urls import reverse_lazy
 from customers.models import ANNEX_B_COLUMNS, NTN_NOT_APPLICABLE, Area, Customer, Package, Service
 from customers.validators import (
     normalize_mac,
+    parse_coordinates,
     validate_cnic,
     validate_kyc_file,
-    validate_latitude,
-    validate_longitude,
     validate_mobile,
     validate_ntn,
 )
 
 KYC_ACCEPT = ".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
-COORD_STEP = Decimal("0.00000001")  # 8 decimals = about 1 mm; the model stores exactly this
 
 
 def bootstrap(form):
@@ -70,28 +67,30 @@ class BasicForm(forms.ModelForm):
         return data
 
 
-def _coordinate(check, label, hint):
-    def clean(self):
-        value = self.cleaned_data.get(label.lower())
-        return check(value).quantize(COORD_STEP)
-
-    field = forms.DecimalField(label=label, help_text=hint, widget=forms.TextInput(attrs={"inputmode": "decimal"}))
-    return field, clean
+COORDS_EXAMPLE = "31.559527677577364, 74.40083746190392"
 
 
 class AddressForm(forms.ModelForm):
-    """Wizard step 2: where the connection is. Areas are filtered by city (htmx)."""
+    """Wizard step 2: where the connection is. Areas are filtered by city (htmx).
 
-    latitude, clean_latitude = _coordinate(validate_latitude, "Latitude", "23 to 37, e.g. 31.41817110")
-    longitude, clean_longitude = _coordinate(validate_longitude, "Longitude", "60 to 78, e.g. 73.07910730")
+    One "Coordinates" box takes the text copied from Google Maps; clean() splits it into latitude/longitude.
+    """
+
+    coordinates = forms.CharField(
+        label="Coordinates", max_length=80,
+        help_text="In Google Maps right-click (or long-press) the place, copy the numbers and paste them here.",
+        widget=forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off", "placeholder": COORDS_EXAMPLE}),
+    )
 
     class Meta:
         model = Customer
-        fields = ["city", "area", "address", "latitude", "longitude"]
+        fields = ["city", "area", "address", "coordinates"]
         widgets = {"address": forms.Textarea(attrs={"rows": 2})}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.latitude is not None and self.instance.longitude is not None:
+            self.initial.setdefault("coordinates", f"{self.instance.latitude}, {self.instance.longitude}")
         city = self.data.get(self.add_prefix("city")) if self.is_bound else self.instance.city_id
         self.fields["area"].queryset = Area.objects.filter(city_id=city) if city else Area.objects.none()
         self.fields["city"].widget.attrs.update({
@@ -104,14 +103,20 @@ class AddressForm(forms.ModelForm):
         data = super().clean()
         if data.get("area") and data.get("city") and data["area"].city_id != data["city"].pk:
             self.add_error("area", "Area is not in the selected city.")
+        if "coordinates" in data:
+            try:
+                self.instance.latitude, self.instance.longitude = parse_coordinates(data["coordinates"])
+            except ValidationError as exc:
+                self.add_error("coordinates", exc)
         return data
 
 
 class CustomerForm(BasicForm, AddressForm):
-    """Edit an existing customer: every Annex-B field on one form."""
+    """Edit an existing customer: every Annex-B field on one form (latitude/longitude as one Coordinates box)."""
 
     class Meta(BasicForm.Meta):
-        fields = [key for key, _label in ANNEX_B_COLUMNS if key != "customer_id"]
+        fields = [key for key, _label in ANNEX_B_COLUMNS if key not in ("customer_id", "latitude", "longitude")]
+        fields.insert(fields.index("city") + 1, "coordinates")
         widgets = {**BasicForm.Meta.widgets, **AddressForm.Meta.widgets}
 
 

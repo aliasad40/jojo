@@ -2,7 +2,9 @@
 # shortcut: versions are pinned but not hash-locked; add --require-hashes once a Linux lock file is generated in CI.
 asgiref==3.13.0
 brotli==1.2.1
+certifi==2026.11.20
 cffi==2.1.1
+clickhouse-connect==1.13.0
 cryptography==50.0.2
 cssselect2==0.10.1
 Django==5.2.19
@@ -23,6 +25,7 @@ sqlparse==0.6.1
 tinycss2==1.5.1
 tinyhtml5==2.1.0
 tzdata==2026.6
+urllib3==2.8.0
 weasyprint==70.0
 webencodings==0.6.1
 zopfli==0.4.3

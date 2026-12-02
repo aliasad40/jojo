@@ -1,6 +1,7 @@
 """Annex-A connection logs, built at query time.
 
-Flows come from nfdump (routers with annex_a_source=ipfix) or from the srcnat syslog lines (annex_a_source=syslog).
+Flows come from the Alog log server's ClickHouse table (annex_a_source=alog), nfdump (ipfix) or the srcnat
+syslog lines (syslog).
 Each flow is then joined to radacct (same router, framed IP, half-open session window) and to the customer
 snapshot valid at the flow start. Nothing is pre-joined.
 """
@@ -16,6 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import clickhouse_connect
 from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
@@ -73,7 +75,7 @@ SRCNAT_RE = re.compile(
 
 
 class ComplianceError(Exception):
-    """A search that cannot run (nfdump missing, timeout, PDF unavailable); shown to the user."""
+    """A search that cannot run (nfdump missing, log server down, timeout, PDF unavailable); shown to the user."""
 
 
 @dataclass
@@ -384,6 +386,95 @@ def syslog_flows(router, filters, start, end, limit, keep, newest_first=True):
     return flows
 
 
+# ---------------------------------------------------------------- log server source (Alog, ClickHouse)
+
+CH_TIME = "%Y-%m-%d %H:%M:%S"
+CH_COLUMNS = ("timestamp, protocol, private_ip, private_port, public_ip, public_port, dest_ip, dest_port, "
+              "session_end_time")
+
+
+def alog_query(router, filters, start, end, limit, newest_first=True):
+    """(SQL, parameters). Every value, the table name included, is a ClickHouse server-side {name:Type} bind."""
+    if not isinstance(filters, Filters):
+        raise TypeError("filters must be a validated Filters")
+    params = {"db": settings.ICPANEL_CH_DATABASE, "table": settings.ICPANEL_CH_TABLE, "router": _ip(router),
+              "start": start.astimezone(UTC).strftime(CH_TIME), "end": end.astimezone(UTC).strftime(CH_TIME),
+              "limit": int(limit) + 1}
+    where = ["router_ip = {router:IPv4}", "timestamp >= {start:DateTime('UTC')}", "timestamp <= {end:DateTime('UTC')}"]
+
+    def eq(column, name, kind, value):
+        params[name] = value
+        return f"{column} = {{{name}:{kind}}}"
+
+    if filters.proto:
+        where.append(eq("protocol", "proto", "String", filters.proto))
+    if filters.private_ip:
+        where.append(eq("private_ip", "private_ip", "IPv4", filters.private_ip))
+    if filters.private_port is not None:
+        where.append(eq("private_port", "private_port", "UInt16", filters.private_port))
+    if filters.public_ip or filters.public_port is not None:  # NAT source, or plain source (static public IP)
+        nat, plain = [], []
+        if filters.public_ip:
+            params["public_ip"] = filters.public_ip
+            nat.append("public_ip = {public_ip:IPv4}")
+            plain.append("private_ip = {public_ip:IPv4}")
+        if filters.public_port is not None:
+            params["public_port"] = filters.public_port
+            nat.append("public_port = {public_port:UInt16}")
+            plain.append("private_port = {public_port:UInt16}")
+        where.append(f"(({' AND '.join(nat)}) OR ({' AND '.join(plain)}))")
+    if filters.dest_ip:
+        where.append(eq("dest_ip", "dest_ip", "IPv4", filters.dest_ip))
+    if filters.dest_port is not None:
+        where.append(eq("dest_port", "dest_port", "UInt16", filters.dest_port))
+    if filters.apps:
+        apps = []
+        for i, (proto, port) in enumerate(sorted(filters.apps)):
+            apps.append(f"({eq('protocol', f'app_proto{i}', 'String', proto.upper())} AND "
+                        f"{eq('dest_port', f'app_port{i}', 'UInt16', port)})")
+        where.append(f"({' OR '.join(apps)})")
+    order = "DESC" if newest_first else "ASC"
+    # Only constant SQL and {name:Type} placeholders are joined here; user values travel in params.
+    sql = (f"SELECT {CH_COLUMNS} FROM {{db:Identifier}}.{{table:Identifier}} "  # noqa: S608
+           f"WHERE {' AND '.join(where)} ORDER BY timestamp {order} LIMIT {{limit:UInt32}}")
+    return sql, params
+
+
+def _utc(value):
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if timezone.is_naive(value) else value.astimezone(UTC)
+
+
+def parse_alog_row(row, router):
+    ts, proto, src, sport, pub, pport, dst, dport, end = row
+    return Flow(router, str(proto).upper(), str(src), sport or None, str(pub), pport or None, str(dst),
+                dport or None, _utc(ts), _utc(end))
+
+
+def alog_flows(router, filters, start, end, limit, keep, newest_first=True, deadline=None):
+    """NAT log rows of one router from ClickHouse, filters pushed down, at most limit + 1 rows read."""
+    if not settings.ICPANEL_CH_HOST:
+        raise ComplianceError("Log server not configured (ICPANEL_CH_HOST is empty).")
+    remaining = (time.monotonic() + NFDUMP_TIMEOUT if deadline is None else deadline) - time.monotonic()
+    if remaining <= 1:
+        raise ComplianceError("Log server search timed out; narrow the time window or add filters.")
+    sql, params = alog_query(router, filters, start, end, limit, newest_first)
+    try:
+        client = clickhouse_connect.get_client(
+            host=settings.ICPANEL_CH_HOST, port=settings.ICPANEL_CH_PORT, username=settings.ICPANEL_CH_USER,
+            password=settings.ICPANEL_CH_PASSWORD, connect_timeout=5, send_receive_timeout=int(remaining) + 5)
+        try:
+            result = client.query(sql, parameters=params, settings={"max_execution_time": int(remaining),
+                                                                    "readonly": 1})
+        finally:
+            client.close()
+    except Exception as exc:  # driver, network and server errors all mean "log server unavailable"
+        raise ComplianceError(f"Log server query failed: {str(exc).strip()[:200]}") from exc
+    flows = [parse_alog_row(row, router) for row in result.result_rows]
+    return [f for f in flows if start <= f.start <= end and keep(f)]
+
+
 # ---------------------------------------------------------------- attribution and search
 
 
@@ -508,7 +599,10 @@ def search(filters, start, end, *, router=None, identity=None, limit=1000, newes
         def keep(f, flt=flt):
             return flt.matches(f) and not (flt.unattributed and attributor.session(f))
 
-        if routers[r].annex_a_source == Nas.SOURCE_SYSLOG:
+        source = routers[r].annex_a_source
+        if source == Nas.SOURCE_ALOG:
+            flows += alog_flows(r, flt, t0, t1, limit, keep, newest_first, deadline=deadline)
+        elif source == Nas.SOURCE_SYSLOG:
             flows += syslog_flows(r, flt, t0, t1, limit, keep, newest_first)
         else:
             flows += nfdump_flows(r, flt, t0, t1, limit, keep, newest_first, deadline=deadline)

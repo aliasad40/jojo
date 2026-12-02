@@ -4,8 +4,10 @@
 readonly MIN_RAM_MB=3800   # a "4 GB" VM reports ~3.8-3.9 GB in MemTotal
 # Override only for the CI install test: hosted runners have less than 40 GB free.
 readonly MIN_DISK_GB=${ICPANEL_MIN_DISK_GB:-40}
-# UDP ports the panel needs, and the only process allowed to hold each one (a re-run finds our own services).
-declare -rA PORT_OWNER=([1812]=freeradius [1813]=freeradius [514]=rsyslogd [2055]=nfcapd)
+# Ports the panel needs, and the processes allowed to hold each one (a re-run finds our own services).
+# 514 is the Alog receiver (venv "python"); rsyslogd may still hold UDP 514 when updating a pre-Alog install.
+declare -rA PORT_OWNER=([udp/1812]=freeradius [udp/1813]=freeradius [udp/514]="python rsyslogd"
+  [tcp/514]=python [udp/5140]=rsyslogd [udp/2055]=nfcapd)
 
 check_root() {
   [[ ${EUID} -eq 0 ]] || die "Run as root: sudo ./install.sh"
@@ -40,12 +42,16 @@ check_apt() {
 }
 
 check_ports() {
-  local port line
-  for port in "${!PORT_OWNER[@]}"; do
-    line=$(ss -Hlunp "sport = :${port}")
+  local key proto port line owner ok
+  for key in "${!PORT_OWNER[@]}"; do
+    proto=${key%/*}
+    port=${key#*/}
+    line=$(ss -Hl"${proto:0:1}"np "sport = :${port}")  # -Hlunp or -Hltnp
     [[ -z ${line} ]] && continue
-    [[ ${line} == *"\"${PORT_OWNER[${port}]}\""* ]] && continue
-    die "UDP port ${port} is already used by another program: ${line}"
+    ok=0
+    # Prefix match: the receiver may show as python, python3 or python3.14.
+    for owner in ${PORT_OWNER[${key}]}; do [[ ${line} == *"((\"${owner}"* ]] && ok=1; done
+    (( ok )) || die "${proto^^} port ${port} is already used by another program: ${line}"
   done
 }
 
