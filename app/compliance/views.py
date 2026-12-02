@@ -1,24 +1,26 @@
+import json
 from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from core.audit import audit
+from core.models import SiteSettings
 from core.roles import COMPLIANCE, role_required
-from customers.models import ANNEX_B_COLUMNS, Service
+from customers.models import ANNEX_B_COLUMNS, Customer, Service
 from radius.models import RadAcct
 
 from . import annexa
-from .annexa import ANNEX_A_COLUMNS, LATEST_LIMIT, LATEST_WINDOW, NOT_FOUND, ComplianceError, Filters
+from .annexa import ANNEX_A_COLUMNS, LATEST_LIMIT, LATEST_WINDOW, MAX_WINDOW, NOT_FOUND, ComplianceError, Filters
 from .exports import table_response
 from .forms import AnnexBForm, ArchiveForm, ConnectionSearchForm, SessionHistoryForm, export_format
-from .models import ArchiveJob
+from .models import ArchiveJob, InspectionReport
 
 ROW_LIMITS = {None: 1000, "xlsx": 100_000, "csv": 100_000, "pdf": 5000}
 TEMPLATE = "compliance/connection_logs.html"
@@ -135,3 +137,62 @@ def archive_download(request, pk):
     audit(request, "compliance.archive_download", obj=job, after={"path": str(path)})
     return FileResponse(open(path, "rb"), as_attachment=True, filename=path.name)
 
+
+
+REPORT_MAX_BYTES = 512 * 1024
+# The inspection report's Annex-B columns (PTA sample order): ANNEX_B_COLUMNS without district and country.
+REPORT_ANNEX_B = [k for k, _ in ANNEX_B_COLUMNS if k not in ("district", "country")]
+
+
+@role_required(COMPLIANCE)
+@require_http_methods(["GET", "POST"])
+def inspection_report(request):
+    """PTA Commencement Inspection Report. GET shows the form; POST (the page's autosave) stores it as JSON."""
+    report, _ = InspectionReport.objects.get_or_create(pk=1)
+    if request.method == "POST":
+        if len(request.body) > REPORT_MAX_BYTES:
+            return JsonResponse({"error": "The form is too large to save."}, status=413)
+        try:
+            data = json.loads(request.body)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return JsonResponse({"error": "Not a saved form."}, status=400)
+        report.data, report.updated_by = data, request.user
+        report.save()
+        tables, done = data.get("tables"), data.get("done")
+        audit(request, "compliance.inspection_report_save", obj=report, after={
+            "rows": {k: len(v) for k, v in tables.items() if isinstance(v, list)} if isinstance(tables, dict) else {},
+            "done": done if isinstance(done, dict) else {}})
+        return JsonResponse({"saved": timezone.localtime(report.updated_at).strftime("%d-%m-%Y %H:%M:%S")})
+    site = SiteSettings.load()
+    defaults = {"company": site.company_name, "district": site.district.name if site.district else "",
+                "address": site.address}
+    return render(request, "compliance/inspection_report.html", {"report": report, "defaults": defaults})
+
+
+@role_required(COMPLIANCE)
+@require_POST
+def inspection_report_fill(request):
+    """Sample lines for the report's Annex-A/B: the newest connections of the last 24 h from two different
+    customers, and those customers' register rows."""
+    end = timezone.now()
+    start = end - MAX_WINDOW
+    try:
+        rows, _ = annexa.search(Filters(), start, end, limit=500)
+    except ComplianceError as exc:
+        return JsonResponse({"error": str(exc)}, status=502)
+    picked, seen = [], []
+    for row in rows:
+        if row.customer_pk and row.customer_pk not in seen:
+            seen.append(row.customer_pk)
+            picked.append(row)
+            if len(picked) == 2:
+                break
+    customers = Customer.objects.in_bulk(seen)
+    annex_b = [["" if v is None else str(v) for v in map(customers[pk].annex_b_snapshot().get, REPORT_ANNEX_B)]
+               for pk in seen]
+    audit(request, "compliance.inspection_report_fill",
+          after={"start": start.isoformat(), "end": end.isoformat(), "rows": len(picked)})
+    return JsonResponse({"annex_a": [["" if v is None else str(v) for v in row] for row in picked],
+                         "annex_b": annex_b})

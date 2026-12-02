@@ -693,3 +693,43 @@ def test_profile_links_to_annex_a_for_that_customer(admin_client):
     assert reverse("compliance:connection_logs") in html and 'name="customer_id" value="FSD-0001"' in html
     response = admin_client.post(reverse("compliance:connection_logs"), {"customer_id": "FSD-0001", "window": "today"})
     assert response.status_code == 200 and response.context["form"].cleaned_data["customer_id"] == "FSD-0001"
+
+
+@pytest.mark.django_db
+def test_inspection_report_saves_and_reloads(admin_client, client, django_user_model):
+    url = reverse("compliance:inspection_report")
+    html = admin_client.get(url).content.decode()
+    assert 'data-table="annexA"' in html and 'id="pta-defaults"' in html and "js/inspection.js" in html
+    data = {"fields": {"company": "KK Networks", "district": "Faisalabad"}, "tables": {"t2": [["a", "b", "c", "d"]]},
+            "checklist": {"a1": True}, "done": {"step1": True}}
+    response = admin_client.post(url, json.dumps(data), content_type="application/json")
+    assert response.status_code == 200 and "saved" in response.json()
+    assert admin_client.get(url).context["report"].data == data
+    log = AuditLog.objects.get(action="compliance.inspection_report_save")
+    assert log.after == {"rows": {"t2": 1}, "done": {"step1": True}}  # counts only, no customer data in the log
+    assert admin_client.post(url, "[1]", content_type="application/json").status_code == 400
+    assert admin_client.post(url, "{bad", content_type="application/json").status_code == 400
+    assert admin_client.post(url, json.dumps({"x": "y" * 600_000}), content_type="application/json").status_code == 413
+
+    client.force_login(django_user_model.objects.create_user("op", password="Operator-Pass-1"))
+    assert client.get(url).status_code == 403  # Admin and Compliance only
+
+
+@pytest.mark.django_db
+def test_inspection_report_fill_takes_two_customers(admin_client, monkeypatch):
+    nas = make_nas()
+    first, second = make_customer(1, nas), make_customer(2, nas, cnic="35202-2222222-2")
+
+    def row(pk, port):
+        r = annexa.AnnexRow(["100.64.0.10", port, *[""] * 11])
+        r.customer_pk = pk
+        return r
+
+    rows = [row(None, "1"), row(first.pk, "2"), row(first.pk, "3"), row(second.pk, "4"), row(first.pk, "5")]
+    monkeypatch.setattr(annexa, "search", lambda *a, **kw: (rows, False))
+    j = admin_client.post(reverse("compliance:inspection_report_fill")).json()
+    assert [r[1] for r in j["annex_a"]] == ["2", "4"]  # unattributed and repeat customers skipped
+    assert [r[0] for r in j["annex_b"]] == ["FSD-0001", "FSD-0002"] and len(j["annex_b"][0]) == 13
+    assert j["annex_b"][0][-1] == first.type
+    assert AuditLog.objects.filter(action="compliance.inspection_report_fill").count() == 1
+    assert admin_client.get(reverse("compliance:inspection_report_fill")).status_code == 405

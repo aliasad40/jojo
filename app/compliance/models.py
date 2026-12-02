@@ -42,3 +42,13 @@ class RadAcctExport(models.Model):
 
     radacctid = models.BigIntegerField(primary_key=True)  # no FK: radacct rows are deleted by retention
     day = models.DateField(db_index=True)  # the CSV the row went to
+
+
+class InspectionReport(models.Model):
+    """PTA Commencement Inspection Report: one per company (pk=1). `data` is the form exactly as the page saves it
+    ({fields, tables, checklist, done}); the page reads only the keys it knows."""
+
+    data = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
