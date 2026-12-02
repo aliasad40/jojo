@@ -8,7 +8,7 @@
 readonly FR_DIR=/etc/freeradius/3.0
 
 step_freeradius() {
-  log "Step 7/15: FreeRADIUS"
+  log "Step 7/14: FreeRADIUS"
   grep -q 'Mikrotik-Rate-Limit' /usr/share/freeradius/dictionary.mikrotik \
     || die "FreeRADIUS MikroTik dictionary not found (/usr/share/freeradius/dictionary.mikrotik)"
   local src=${ROOT_DIR}/deploy/freeradius changed=0

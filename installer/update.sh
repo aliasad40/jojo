@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Update to the release this script ships with: encrypted backup first (the rollback path), then the
 # installer steps without prompts or seeding (new code, pip, migrate, collectstatic, configs, restart).
-# An install from before Alog gets it here (step 4b): ClickHouse, Redis, receiver on 514, rsyslog moved to 5140.
+# An install from before Alog gets it here (step 4b): ClickHouse, Redis, receiver on 514.
 # Usage: tar xzf icpanel-<version>.tar.gz && sudo icpanel-<version>/installer/update.sh
 # Rollback: sudo installer/restore.sh <the pre-update backup> <private key>, then update.sh of the old release.
 set -Eeuo pipefail

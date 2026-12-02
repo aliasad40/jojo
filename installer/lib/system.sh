@@ -2,7 +2,7 @@
 # Step 3: icpanel system user and directories (design "Paths on disk").
 
 step_system() {
-  log "Step 3/15: icpanel user and directories"
+  log "Step 3/14: icpanel user and directories"
   if ! id -u icpanel > /dev/null 2>&1; then
     useradd --system --home-dir "${DATA_DIR}" --no-create-home --shell /usr/sbin/nologin icpanel
   fi
@@ -12,7 +12,7 @@ step_system() {
   # 0751: the panel (group) lists backups; nginx may open a file by name (X-Accel-Redirect downloads).
   install -d -m 0751 -o root -g icpanel "${BACKUP_DIR}"
   install -d -m 0755 -o icpanel -g icpanel "${STATIC_DIR}" "${MEDIA_DIR}" "${MEDIA_DIR}/branding"
-  install -d -m 0750 -o icpanel -g icpanel "${FLOW_DIR}" "${ARCHIVE_DIR}"
+  install -d -m 0750 -o icpanel -g icpanel "${ARCHIVE_DIR}"
   # Settings > Backup > Restore uploads (backup and key); the root helper moves them out before use.
   install -d -m 0700 -o icpanel -g icpanel "${DATA_DIR}/restore-upload"
   # uninstall.sh --purge uses this as the start of the data an Archive Export must cover.

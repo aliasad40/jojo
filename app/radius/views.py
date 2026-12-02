@@ -24,7 +24,7 @@ def _random(length=24):
 
 def _nas_state(nas):
     return {"name": nas.name, "ip": nas.ip, "routeros_version": nas.routeros_version,
-            "annex_a_source": nas.annex_a_source, "api_user": nas.api_user, "api_port": nas.api_port,
+            "api_user": nas.api_user, "api_port": nas.api_port,
             "api_tls": nas.api_tls, "is_active": nas.is_active}
 
 

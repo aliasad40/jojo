@@ -1,4 +1,3 @@
-import shutil
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -22,7 +21,7 @@ def _date(text):
 
 
 class Command(BaseCommand):
-    help = "Daily 01:00: delete flows, syslog, integrity CSVs, radacct and archives older than 400 days."
+    help = "Daily 01:00: delete integrity CSVs, radacct and archives older than 400 days."
 
     def handle(self, *args, **options):
         today = timezone.localdate()
@@ -34,15 +33,6 @@ class Command(BaseCommand):
             return d is not None and d < cutoff
 
         removed = 0
-        for day_dir in Path(settings.ICPANEL_FLOW_DIR).glob("*/*/*/*"):
-            d = _date("-".join(day_dir.parts[-3:]))
-            if day_dir.is_dir() and expired(d):
-                shutil.rmtree(day_dir)
-                removed += 1
-        for f in Path(settings.ICPANEL_SYSLOG_DIR).glob("*/*.log*"):
-            if expired(_date(f.name[:10])):
-                f.unlink()
-                removed += 1
         for f in Path(settings.ICPANEL_INTEGRITY_DIR).glob("radacct-*.csv"):
             if expired(_date(f.name[8:18])):
                 f.unlink()

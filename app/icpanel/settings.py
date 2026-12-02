@@ -131,8 +131,6 @@ MEDIA_URL = "/media/"
 MEDIA_ROOT = env("ICPANEL_MEDIA_ROOT", str(BASE_DIR / "media"))
 
 # Data paths (design v2, "Paths on disk").
-ICPANEL_FLOW_DIR = Path(env("ICPANEL_FLOW_DIR", "/var/lib/icpanel/flows"))
-ICPANEL_SYSLOG_DIR = Path(env("ICPANEL_SYSLOG_DIR", "/var/log/icpanel/syslog"))
 ICPANEL_ARCHIVE_DIR = Path(env("ICPANEL_ARCHIVE_DIR", "/var/lib/icpanel/archive"))
 ICPANEL_INTEGRITY_DIR = Path(env("ICPANEL_INTEGRITY_DIR", "/var/lib/icpanel/integrity"))
 ICPANEL_BACKUP_DIR = Path(env("ICPANEL_BACKUP_DIR", "/var/backups/icpanel"))
@@ -144,7 +142,7 @@ FILE_UPLOAD_TEMP_DIR = str(ICPANEL_RESTORE_UPLOAD_DIR) if ICPANEL_RESTORE_UPLOAD
 ICPANEL_SERVER_IP = env("ICPANEL_SERVER_IP", "127.0.0.1")
 ICPANEL_RETENTION_DAYS = 400
 
-# Alog log server (ClickHouse), read-only, for routers with annex_a_source=alog. Unset host = not configured.
+# Alog log server (ClickHouse), read-only; every router's NAT logs (Annex-A). Unset host = not configured.
 ICPANEL_CH_HOST = env("ICPANEL_CH_HOST", "")
 ICPANEL_CH_PORT = int(env("ICPANEL_CH_PORT", "8123"))
 ICPANEL_CH_USER = env("ICPANEL_CH_USER", "default")

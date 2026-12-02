@@ -19,7 +19,6 @@ log = logging.getLogger(__name__)
 CRITICAL, WARNING = Alert.CRITICAL, Alert.WARNING
 DISK_PATH = "/var"
 OFFSITE_STAMP = Path("/var/lib/icpanel/offsite.stamp")
-NFCAPD_UNIT = "icpanel-nfcapd"  # deploy/systemd/icpanel-nfcapd.service
 
 
 def hhmm(moment):
@@ -161,24 +160,6 @@ def check_radius():
         toggle("radius_down", not selftest(), CRITICAL, "RADIUS down: self-test login failed")
 
 
-def check_flows(site):
-    from radius.models import Nas
-
-    routers = Nas.objects.filter(is_active=True, annex_a_source=Nas.SOURCE_IPFIX)
-    if not routers:
-        resolve_alert("flow_stale")
-        return
-    toggle("flow_stale", not _active(NFCAPD_UNIT), CRITICAL, "Flow logging stopped: nfcapd is not running")
-    limit = site.rule("flow_stale_minutes") * 60
-    today = timezone.localdate()
-    for nas in routers:
-        base = Path(settings.ICPANEL_FLOW_DIR) / nas.ip
-        files = [p for d in (today, today - timedelta(days=1)) for p in (base / f"{d:%Y/%m/%d}").glob("nfcapd.2*")]
-        age = _newest_age(files)
-        toggle("flow_stale", age is None or age > limit, CRITICAL,
-               f"{nas.name} Flow logging stopped: no new flow file for {site.rule('flow_stale_minutes')} min", nas)
-
-
 def check_disk(site):
     usage = shutil.disk_usage(DISK_PATH)
     pct = usage.used * 100 / usage.total
@@ -216,7 +197,7 @@ def check_offsite(site):
 
 def server_checks(site, with_radius=True):
     """Run every server check; one failing check is logged and does not stop the others."""
-    checks = [lambda: check_flows(site), lambda: check_disk(site), check_server_clock,
+    checks = [lambda: check_disk(site), check_server_clock,
               lambda: check_backup(site), lambda: check_offsite(site)]
     if with_radius:
         checks.insert(0, check_radius)

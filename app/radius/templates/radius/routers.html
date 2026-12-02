@@ -10,14 +10,13 @@
 </div>
 <div class="table-card">
   <table class="table table-hover align-middle mb-0 table-mobile">
-    <thead><tr><th>Name</th><th>IP</th><th>RouterOS</th><th>Annex-A source</th><th>Location</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+    <thead><tr><th>Name</th><th>IP</th><th>RouterOS</th><th>Location</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
     <tbody>
     {% for nas in routers %}
       <tr>
         <td data-label="Name" class="fw-semibold">{{ nas.name }}</td>
         <td data-label="IP" class="mono">{{ nas.ip }}</td>
         <td data-label="RouterOS">v{{ nas.routeros_version }}</td>
-        <td data-label="Annex-A source">{{ nas.get_annex_a_source_display }}</td>
         <td data-label="Location">{{ nas.location|default:"-" }}</td>
         <td data-label="Status">{% if nas.is_active %}<span class="badge-status status-active">Active</span>{% else %}<span class="badge-status status-disabled">Disabled</span>{% endif %}</td>
         <td class="table-actions">

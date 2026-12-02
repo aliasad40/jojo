@@ -4,8 +4,7 @@
 <div class="page-head">
   <div>
     <h1 class="page-title"><i class="bi bi-shield-check"></i> Compliance</h1>
-    <p class="page-sub">PTA connection logs, customer register, sessions, router logs and archives</p>
-    {% include "compliance/_sources.html" %}
+    <p class="page-sub">PTA connection logs, customer register, sessions and archives</p>
   </div>
 </div>
 {% include "compliance/_retention_note.html" %}
@@ -26,12 +25,6 @@
     <a class="panel-card d-block text-decoration-none h-100" href="{% url 'compliance:sessions' %}"><div class="panel-card-body">
       <div class="kpi"><div class="kpi-icon bg-info-subtle text-info"><i class="bi bi-clock-history"></i></div>
       <div><div class="kpi-value fs-6">Session History</div><div class="kpi-label">Every PPPoE session of a user</div></div></div>
-    </div></a>
-  </div>
-  <div class="col-12 col-md-6 col-xl-4">
-    <a class="panel-card d-block text-decoration-none h-100" href="{% url 'compliance:router_logs' %}"><div class="panel-card-body">
-      <div class="kpi"><div class="kpi-icon bg-warning-subtle text-warning"><i class="bi bi-journal-code"></i></div>
-      <div><div class="kpi-value fs-6">Router Logs</div><div class="kpi-label">Syslog per router and day</div></div></div>
     </div></a>
   </div>
   <div class="col-12 col-md-6 col-xl-4">

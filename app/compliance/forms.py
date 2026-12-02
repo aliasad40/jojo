@@ -152,12 +152,6 @@ class SessionHistoryForm(BootstrapMixin, forms.Form):
     username = forms.RegexField(regex=r"^[A-Za-z0-9._@-]{1,64}$", max_length=64)
 
 
-class RouterLogForm(BootstrapMixin, forms.Form):
-    router = forms.ModelChoiceField(queryset=Nas.objects.all())
-    date = forms.DateField(**DATE)
-    q = forms.CharField(required=False, max_length=100, label="Contains")
-
-
 class ArchiveForm(BootstrapMixin, forms.Form):
     date_from = forms.DateField(**DATE)
     date_to = forms.DateField(**DATE)

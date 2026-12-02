@@ -1,1 +1,0 @@
-{% if routers %}<p class="page-sub small mb-0">Annex-A source:{% for nas in routers %} {{ nas.name }} {% if nas.annex_a_source == "alog" %}<span class="badge text-bg-info">Log server</span>{% else %}<span class="badge text-bg-secondary">{{ nas.get_annex_a_source_display }}</span>{% endif %}{% if not forloop.last %} ·{% endif %}{% endfor %}</p>{% endif %}

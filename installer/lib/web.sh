@@ -8,7 +8,7 @@ readonly TIMERS=(icpanel-expiry icpanel-billing icpanel-jobs icpanel-integrity i
   icpanel-offsite icpanel-health)
 
 step_web() {
-  log "Step 11/15: nginx, TLS, systemd units"
+  log "Step 10/14: nginx, TLS, systemd units"
   ensure_selfsigned
   install -d -m 0755 -o root -g root "${ACME_ROOT}"
   # nginx must serve port 80 (self-signed on 443) before certbot can answer the HTTP challenge.

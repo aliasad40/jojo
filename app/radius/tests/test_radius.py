@@ -173,57 +173,40 @@ def test_selftest(monkeypatch, run):
 
 @pytest.mark.django_db
 def test_script_v6_vs_v7(nas):
-    nas.annex_a_source = "ipfix"
-    ipfix = render_mikrotik_script(nas)
-    assert "traffic-flow target add dst-address=192.168.88.10 port=2055 version=ipfix src-address=10.0.0.1" in ipfix
-    assert "icnat" not in ipfix
-
-    nas.annex_a_source = "alog"
     v7 = render_mikrotik_script(nas)
-    assert "servers=192.168.88.10" in v7 and "primary-ntp" not in v7 and "traffic-flow" not in v7
+    assert "servers=192.168.88.10" in v7 and "primary-ntp" not in v7
     assert f'secret="{SECRET}" src-address=10.0.0.1' in v7 and 'password="apiPass123"' in v7
     assert "action add name=icpanel-alog target=remote remote=192.168.88.10 remote-port=514 src-address=10.0.0.1" in v7
-    assert "action add name=icpanel target=remote remote=192.168.88.10 remote-port=5140 src-address=10.0.0.1" in v7
     assert "do={/system logging add topics=firewall action=icpanel-alog}" in v7
-    assert "do={/system logging add topics=firewall action=icpanel}" not in v7  # firewall goes to Alog only
-    for topic in ("system", "ppp"):
-        assert f"do={{/system logging add topics={topic} action=icpanel}}" in v7
-    assert "icnat" in v7  # alog source keeps the two forward-chain PPP log rules
+    # Only Alog: nothing goes to 5140 or 2055 any more, and an older import's entries are removed.
+    assert "remote-port=5140" not in v7 and "traffic-flow target add" not in v7 and "topics=system" not in v7
+    assert "/system logging remove [find where action=icpanel]" in v7
+    assert "/system logging action remove [find where name=icpanel]" in v7
+    assert "/ip traffic-flow target remove [find where dst-address=192.168.88.10 and port=2055]" in v7
+    assert "icnat" in v7  # the two forward-chain PPP log rules (Annex-A)
 
-    v6 = Nas(name="old1", ip="10.0.0.6", routeros_version=6, radius_secret="x")
-    v6.save()
-    assert v6.annex_a_source == "alog"  # new routers of both versions default to the log server
+    v6 = Nas.objects.create(name="old1", ip="10.0.0.6", routeros_version=6, radius_secret="x")
     text = render_mikrotik_script(v6)
     assert "primary-ntp=192.168.88.10" in text and "servers=" not in text
     assert "/ip firewall nat" not in text  # NAT rules are never touched
     for proto in ("tcp", "udp"):
         assert (f"/ip firewall filter add chain=forward action=log connection-state=new connection-nat-state=srcnat "
                 f"in-interface=all-ppp protocol={proto} log-prefix=icnat") in text
-    assert "traffic-flow" not in text
-
-    nas.annex_a_source = "syslog"
-    text = render_mikrotik_script(nas)
-    assert "servers=192.168.88.10" in text and "icnat" in text and "traffic-flow" not in text
-    assert "do={/system logging add topics=firewall action=icpanel}" in text  # file source keeps a copy
 
 
 @pytest.mark.django_db
 def test_script_is_idempotent_and_safe_on_empty_filter_list(nas):
-    for source in ("alog", "ipfix"):
-        nas.annex_a_source = source
-        text = render_mikrotik_script(nas)
-        commands = [line for line in text.splitlines() if line.startswith("/")]
-        # every "add" is guarded by a find, so a second /import adds nothing
-        assert not [c for c in commands if " add " in c], commands
-        assert text.count("{") == text.count("}")
-        assert "place-before=0" not in text
-        assert ':if ([:len [/radius find comment=icpanel]] = 0) do={/radius add ' in text
-        assert "else={/radius set [/radius find comment=icpanel] " in text
-        assert ":if ([:len [/user group find name=icpanel-ro]] = 0) do={/user group add name=icpanel-ro" in text
-        assert f":if ([:len [/user find name={nas.api_user}]] = 0) do={{/user add " in text
-        assert "[:len [/system logging action find name=icpanel-alog]] = 0" in text
-    nas.annex_a_source = "alog"
     text = render_mikrotik_script(nas)
+    commands = [line for line in text.splitlines() if line.startswith("/")]
+    # every "add" is guarded by a find, so a second /import adds nothing
+    assert not [c for c in commands if " add " in c], commands
+    assert text.count("{") == text.count("}")
+    assert "place-before=0" not in text
+    assert ':if ([:len [/radius find comment=icpanel]] = 0) do={/radius add ' in text
+    assert "else={/radius set [/radius find comment=icpanel] " in text
+    assert ":if ([:len [/user group find name=icpanel-ro]] = 0) do={/user group add name=icpanel-ro" in text
+    assert f":if ([:len [/user find name={nas.api_user}]] = 0) do={{/user add " in text
+    assert "[:len [/system logging action find name=icpanel-alog]] = 0" in text
     for proto in ("tcp", "udp"):
         guard = f'find where comment="icpanel: Annex-A log" and protocol={proto}]] = 0'
         assert guard in text
@@ -232,9 +215,6 @@ def test_script_is_idempotent_and_safe_on_empty_filter_list(nas):
         assert ":if ([:len [/ip firewall filter find where dynamic=no]] > 0) do={" in rule
         assert "place-before=[:pick [/ip firewall filter find where dynamic=no] 0]} else={" in rule
         assert rule.endswith('log-prefix=icnat comment="icpanel: Annex-A log"}}')
-    nas.annex_a_source = "ipfix"
-    assert ("[:len [/ip traffic-flow target find where dst-address=192.168.88.10 and port=2055]] = 0"
-            in render_mikrotik_script(nas))
 
 
 @pytest.mark.django_db
@@ -274,12 +254,12 @@ def test_online_users_and_disconnect(login, make_customer, run, caplog):
 def test_router_screens(login, run, make_customer, nas):
     assert login("Operator").get(reverse("radius:routers")).status_code == 403
     client = login("Admin")
-    data = {"name": "edge3", "ip": "10.0.0.3", "routeros_version": "6", "annex_a_source": "", "api_user": "icpanel",
+    data = {"name": "edge3", "ip": "10.0.0.3", "routeros_version": "6", "api_user": "icpanel",
             "api_port": "8728", "monitored_interfaces": "ether1, sfp1", "location": "POP-2", "is_active": "on"}
     run.return_value = completed("", returncode=1)  # helper fails: warning, no crash
     response = client.post(reverse("radius:router_create"), data, follow=True)
     edge = Nas.objects.get(name="edge3")
-    assert len(edge.radius_secret) == 24 and len(edge.api_password) == 24 and edge.annex_a_source == "alog"
+    assert len(edge.radius_secret) == 24 and len(edge.api_password) == 24
     assert run.call_args.args[0] == ["sudo", "-n", "/usr/local/sbin/icpanel-nas-sync"]
     assert run.call_args.kwargs["timeout"] == 60
     assert any("icpanel-nas-sync failed" in str(m) for m in response.context["messages"])

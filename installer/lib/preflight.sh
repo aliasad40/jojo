@@ -9,7 +9,7 @@ readonly MIN_DISK_GB_UPDATE=5
 # Ports the panel needs, and the processes allowed to hold each one (a re-run finds our own services).
 # 514 is the Alog receiver (venv "python"); rsyslogd may still hold UDP 514 when updating a pre-Alog install.
 declare -rA PORT_OWNER=([udp/1812]=freeradius [udp/1813]=freeradius [udp/514]="python rsyslogd"
-  [tcp/514]=python [udp/5140]=rsyslogd [udp/2055]=nfcapd)
+  [tcp/514]=python)
 
 check_root() {
   [[ ${EUID} -eq 0 ]] || die "Run as root: sudo ./install.sh"
@@ -59,7 +59,7 @@ check_ports() {
 }
 
 preflight() {
-  log "Step 1/15: preflight checks"
+  log "Step 1/14: preflight checks"
   check_root
   check_os
   check_ram

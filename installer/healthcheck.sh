@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Health check: services (panel and Alog), ports, HTTPS, ClickHouse, RADIUS self-test, routers, disk, clock,
-# flows, accounting, backups and off-site sync. Prints PASS/WARN/FAIL lines; exits 1 when anything FAILs.
+# accounting, backups and off-site sync. Prints PASS/WARN/FAIL lines; exits 1 when anything FAILs.
 set -Eeuo pipefail
 
 LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/lib" && pwd)
@@ -18,8 +18,6 @@ check_services() {
   local unit
   local -a units=(postgresql freeradius nginx rsyslog chrony icpanel-web icpanel-nms redis-server clickhouse-server
     network-log-server-receiver network-log-server-worker)
-  # nfcapd runs only while an active router exists (icpanel-nas-sync stops it otherwise).
-  if grep -q 'NFCAPD_SOURCES="-n' /etc/icpanel/nfcapd.sources 2> /dev/null; then units+=(icpanel-nfcapd); fi
   for unit in "${units[@]}"; do
     if systemctl is-active --quiet "${unit}"; then pass "service ${unit}"; else fail "service ${unit} is not running"; fi
   done
@@ -61,9 +59,8 @@ check_clickhouse() {
 
 check_ports() {
   local port
-  local -a udp=(1812 1813 514 5140)
-  # nfcapd (2055) runs and chrony serves NTP (123) only once a router is active (icpanel-nas-sync).
-  if grep -q 'NFCAPD_SOURCES="-n' /etc/icpanel/nfcapd.sources 2> /dev/null; then udp+=(2055); fi
+  local -a udp=(1812 1813 514)
+  # chrony serves NTP (123) only once a router is active (icpanel-nas-sync).
   if grep -q '^allow ' /etc/chrony/conf.d/icpanel.conf 2> /dev/null; then udp+=(123); fi
   for port in "${udp[@]}"; do
     if [[ -n $(ss -Hlun "sport = :${port}") ]]; then pass "UDP ${port} listening"; else fail "UDP ${port} not listening"; fi
@@ -96,19 +93,7 @@ check_routers() {
     else
       note "router ${name} (${ip}) does not answer ping"
     fi
-    check_flows "${ip}" "${name}"
   done <<< "${rows}"
-}
-
-check_flows() {  # $1 = router IP, $2 = name. nfcapd closes a file every 5 minutes.
-  local newest mins
-  newest=$(find "${FLOW_DIR}/$1" -type f -name 'nfcapd.2*' -printf '%T@\n' 2> /dev/null | sort -n | tail -n 1 || true)
-  if [[ -z ${newest} ]]; then
-    note "no flow files yet for $2 ($1)"
-    return 0
-  fi
-  mins=$(minutes_since "${newest%.*}")
-  if (( mins <= 15 )); then pass "flows from $2: newest file ${mins} min old"; else note "flows from $2: newest file ${mins} min old"; fi
 }
 
 check_disk() {

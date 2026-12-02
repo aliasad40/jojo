@@ -2,7 +2,7 @@
 # Step 15: health check and the summary for the admin.
 
 step_finish() {
-  log "Step 15/15: health check"
+  log "Step 14/14: health check"
   "${ICPANEL_HOME}/installer/healthcheck.sh" || warn "The health check found problems (FAIL lines above)."
   print_summary
 }

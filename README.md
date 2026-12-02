@@ -3,7 +3,7 @@
 A self-hosted, white-label panel for small MikroTik PPPoE ISPs in Pakistan. It covers what PTA checks at commencement:
 
 - PPPoE login through FreeRADIUS (speed, suspend, expiry, CoA/Disconnect)
-- Customer register (**Annex-B**) and per-connection logs (**Annex-A**) from IPFIX flows, kept 400 days
+- Customer register (**Annex-B**) and per-connection logs (**Annex-A**) from router NAT logs in the Alog log server, kept 400 days
 - Billing in 30-day periods with provincial sales tax, GST and s.236 advance tax, PDF tax invoices
 - Helpdesk, router monitoring with Discord alerts, audit log
 
@@ -56,7 +56,7 @@ Re-running `install.sh` repairs the install and never replaces existing secrets 
 | `install.sh` | Installer entry point |
 | `installer/` | Installer libraries and ops scripts (update, backup, restore, healthcheck, uninstall) |
 | `app/` | Django project (from milestone M2) |
-| `deploy/` | systemd, nginx, FreeRADIUS, rsyslog, chrony, nfcapd and MikroTik templates (from M2) |
+| `deploy/` | systemd, nginx, FreeRADIUS, chrony, Alog and MikroTik templates (from M2) |
 | `tools/phase0/` | Phase 0 lab kit for a test MikroTik and a test VM |
 | `docs/` | System design (`design-v2.md`) and phase notes |
 

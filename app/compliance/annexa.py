@@ -1,18 +1,13 @@
 """Annex-A connection logs, built at query time.
 
-Flows come from the Alog log server's ClickHouse table (annex_a_source=alog), nfdump (ipfix) or the srcnat
-syslog lines (syslog).
+Flows (NAT log lines) come from the Alog log server's ClickHouse table; every router logs there.
 Each flow is then joined to radacct (same router, framed IP, half-open session window) and to the customer
 snapshot valid at the flow start. Nothing is pre-joined.
 """
 
-import gzip
 import ipaddress
-import os
 import re
-import subprocess
 import time
-from collections import deque
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -48,34 +43,14 @@ PKT = ZoneInfo("Asia/Karachi")
 UTC = ZoneInfo("UTC")
 TIME_FORMAT = "%d-%m-%Y %H:%M:%S"
 MAX_WINDOW = timedelta(hours=24)
-MERGE_GAP = timedelta(minutes=30, seconds=60)  # router active timeout (30 min) + 60 s
-# Seconds for all nfdump runs of one search, below gunicorn's 120 s so the user gets a clear message, not a 502.
-NFDUMP_TIMEOUT = 100
+# Seconds for one search (all routers), below gunicorn's 120 s so the user gets a clear message, not a 502.
+SEARCH_TIMEOUT = 100
 PROTOCOLS = ("TCP", "UDP")
 LATEST_WINDOW = timedelta(hours=1)  # default screen: latest connections
 LATEST_LIMIT = 500
-FILE_SLACK = MERGE_GAP + timedelta(minutes=10)  # active timeout + one 5-minute rotation + margin
-CLOCK_SLACK = timedelta(minutes=5)  # router vs server clock
-
-# Phase 0 confirms these against the installed nfdump: the output tokens (start, end, proto, src ip, src port,
-# NAT src ip, NAT src port, dst ip, dst port; comma separated) and the filter keywords for the post-NAT source.
-NFDUMP_FORMAT = "fmt:%ts,%te,%pr,%sa,%sp,%xsa,%xsp,%da,%dp"
-NFDUMP_NAT_IP = "src xip"
-NFDUMP_NAT_PORT = "src xport"
-
-# MikroTik connection log line with prefix icnat (forward-chain PPP log rule, or log=yes on srcnat), v6 and v7.
-# <recv RFC3339> ... icnat srcnat: in:<pppoe-user> out:ether1, ..., proto TCP (SYN), a:p->d:p, NAT (a:p->pub:p)->d:p
-_IP4 = r"\d{1,3}(?:\.\d{1,3}){3}"
-SRCNAT_RE = re.compile(
-    rf"^(?P<recv>\S+)\s.*?icnat.*?\bin:(?P<iface>[^\s,]+).*?"
-    rf"proto (?P<proto>\w+)(?: \([^)]*\))?,\s*"
-    rf"(?P<src>{_IP4})(?::(?P<sport>\d+))?->(?P<dst>{_IP4})(?::(?P<dport>\d+))?,\s*"
-    rf"NAT \({_IP4}(?::\d+)?->(?P<pub>{_IP4})(?::(?P<pport>\d+))?\)"
-)
-
 
 class ComplianceError(Exception):
-    """A search that cannot run (nfdump missing, log server down, timeout, PDF unavailable); shown to the user."""
+    """A search that cannot run (log server down, timeout, PDF unavailable); shown to the user."""
 
 
 @dataclass
@@ -89,7 +64,7 @@ class Flow:
     dst: str
     dport: int | None
     start: datetime
-    end: datetime | None  # None = "Not available" (syslog source)
+    end: datetime | None  # None = "Not available"
 
 
 def _ip(value):
@@ -105,7 +80,7 @@ def _check_port(value):
 
 @dataclass(frozen=True)
 class Filters:
-    """Validated Annex-A filters, all combined with AND. Only these values ever reach an nfdump filter."""
+    """Validated Annex-A filters, all combined with AND. Only these values ever reach a ClickHouse query."""
 
     proto: str = ""  # "", TCP or UDP
     private_ip: str = ""
@@ -133,33 +108,8 @@ class Filters:
         if type(self.unattributed) is not bool:
             raise ValueError("bad unattributed flag")
 
-    def nfdump_filter(self):
-        parts = []
-        if self.proto:
-            parts.append(f"proto {self.proto.lower()}")
-        if self.private_ip:
-            parts.append(f"src ip {self.private_ip}")
-        if self.private_port is not None:
-            parts.append(f"src port {self.private_port}")
-        if self.public_ip or self.public_port is not None:  # NAT source, or plain source (static public IP)
-            plain, nat = [], []
-            if self.public_ip:
-                plain.append(f"src ip {self.public_ip}")
-                nat.append(f"{NFDUMP_NAT_IP} {self.public_ip}")
-            if self.public_port is not None:
-                plain.append(f"src port {self.public_port}")
-                nat.append(f"{NFDUMP_NAT_PORT} {self.public_port}")
-            parts.append(f"(({' and '.join(plain)}) or ({' and '.join(nat)}))")
-        if self.dest_ip:
-            parts.append(f"dst ip {self.dest_ip}")
-        if self.dest_port is not None:
-            parts.append(f"dst port {self.dest_port}")
-        if self.apps:
-            parts.append("(" + " or ".join(f"(proto {p} and dst port {n})" for p, n in sorted(self.apps)) + ")")
-        return " and ".join(parts) or "any"
-
     def matches(self, f):
-        """Python side of nfdump_filter: syslog routers, and a re-check of nfdump output."""
+        """Re-check of a returned flow against the filters (the query already applied them)."""
 
         def ok(want, got):
             return want in ("", None) or want == got
@@ -171,219 +121,12 @@ class Filters:
                 and (not self.apps or (f.proto.lower(), f.dport) in self.apps))
 
 
-def _port(value):
-    return int(value) if value and value.isdigit() else None
-
-
 def _blank(port):
     return "" if port is None else port
 
 
 def fmt_time(dt):
     return timezone.localtime(dt, PKT).strftime(TIME_FORMAT) if dt else NOT_AVAILABLE
-
-
-# ---------------------------------------------------------------- flow source (nfdump)
-
-
-def nfdump_argv(path, start, end, filters, limit):
-    if not isinstance(filters, Filters):
-        raise TypeError("filters must be a validated Filters")
-    window = "-".join(timezone.localtime(t, PKT).strftime("%Y/%m/%d.%H:%M:%S") for t in (start, end))
-    return ["nfdump", "-r", str(path), "-t", window, "-q", "-c", str(int(limit)), "-o", NFDUMP_FORMAT,
-            filters.nfdump_filter()]
-
-
-def run_nfdump(argv, timeout=NFDUMP_TIMEOUT):
-    try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False,
-                              env={**os.environ, "TZ": "Asia/Karachi"})
-    except FileNotFoundError as exc:
-        raise ComplianceError("nfdump is not installed on this server.") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise ComplianceError("nfdump timed out; narrow the time window or add filters.") from exc
-    if proc.returncode != 0:
-        raise ComplianceError(f"nfdump failed: {proc.stderr.strip()[:200]}")
-    return proc.stdout
-
-
-def parse_nfdump(text, router):
-    flows = []
-    for line in text.splitlines():
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) != 9:
-            continue
-        ts, te, proto, sa, sp, xsa, xsp, da, dp = parts
-        try:
-            start = datetime.fromisoformat(ts).replace(tzinfo=PKT)  # nfdump runs with TZ=Asia/Karachi
-            end = datetime.fromisoformat(te).replace(tzinfo=PKT)
-            src, dst = str(ipaddress.ip_address(sa)), str(ipaddress.ip_address(da))
-            nat_ip = str(ipaddress.ip_address(xsa)) if xsa else ""
-        except ValueError:
-            continue
-        sport, nat_port = _port(sp), _port(xsp)
-        has_nat = nat_ip not in ("", "0.0.0.0", "::") and nat_port  # noqa: S104 - "no NAT" marker, not a bind
-        flows.append(Flow(router, proto.upper(), src, sport, nat_ip if has_nat else src,
-                          nat_port if has_nat else sport, dst, _port(dp), start, end))
-    return flows
-
-
-def merge_split(flows):
-    """Join records of one connection that the router split at its active timeout."""
-
-    def key(f):
-        return (f.router, f.proto, f.src, f.sport, f.dst, f.dport)
-
-    merged = []
-    for f in sorted(flows, key=lambda f: (key(f), f.start)):
-        last = merged[-1] if merged else None
-        if last and key(last) == key(f) and f.start - last.end < MERGE_GAP:
-            last.end = max(last.end, f.end)
-        else:
-            merged.append(replace(f))
-    return merged
-
-
-def flow_files(router, start, end):
-    """nfcapd files that can hold flows starting in [start, end], newest first by close time (mtime).
-
-    A flow is exported at the latest one active timeout after it starts, into the file open at that moment, so
-    only files closed between start and end + FILE_SLACK are read. For the latest view that is the last hour's
-    twelve 5-minute files. (Files restored with fresh mtimes are queried offline, see the archive README.)
-    """
-    base = settings.ICPANEL_FLOW_DIR / router
-    last = end + FILE_SLACK
-    lo, hi = (start - CLOCK_SLACK).timestamp(), last.timestamp()
-    # nfcapd -S 1 day directories are named in the server's local time: look at both PKT and UTC dates.
-    days = {t.astimezone(tz).date() for t in (start, end, last) for tz in (PKT, UTC)}
-    found = []
-    for day in days:
-        directory = base / f"{day:%Y/%m/%d}"
-        if directory.is_dir():
-            for path in directory.glob("nfcapd.*"):
-                mtime = path.stat().st_mtime
-                if "current" not in path.name and lo <= mtime <= hi:
-                    found.append((mtime, path.name, path))
-    return [path for *_, path in sorted(found, reverse=True)]
-
-
-def nfdump_flows(router, filters, start, end, limit, keep, newest_first=True, deadline=None):
-    """Read the window's files one at a time (newest first by default) and stop once more than limit flows match.
-
-    shortcut: ordering is by file, so a long flow in an older file can start later than the cut; fine for a
-    24 h compliance window, upgrade to a full read + sort if exact top-N by start time is ever required.
-    """
-    files = flow_files(router, start, end)
-    if not newest_first:
-        files.reverse()
-    deadline = deadline or time.monotonic() + NFDUMP_TIMEOUT
-    flows = []
-    for path in files:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise ComplianceError("nfdump timed out; narrow the time window or add filters.")
-        text = run_nfdump(nfdump_argv(path, start, end, filters, limit + 1), timeout=remaining)
-        flows += [f for f in parse_nfdump(text, router) if start <= f.start <= end and keep(f)]
-        if len(flows) > limit:
-            break
-    return merge_split(flows)
-
-
-# ---------------------------------------------------------------- syslog source (srcnat logging)
-
-
-def parse_srcnat(line, router):
-    m = SRCNAT_RE.search(line)
-    if not m:
-        return None
-    try:
-        recv = datetime.fromisoformat(m["recv"])
-    except ValueError:
-        return None
-    if timezone.is_naive(recv):
-        recv = recv.replace(tzinfo=PKT)
-    return Flow(router, m["proto"].upper(), m["src"], _port(m["sport"]), m["pub"], _port(m["pport"]),
-                m["dst"], _port(m["dport"]), recv, None)
-
-
-def open_log(path):
-    """Open a router day log, plain or gzipped (after integrity_run), as text; None if absent."""
-    if path.exists():
-        return open(path, encoding="utf-8", errors="replace")  # caller closes
-    gz = path.with_name(path.name + ".gz")
-    if gz.exists():
-        return gzip.open(gz, "rt", encoding="utf-8", errors="replace")
-    return None
-
-
-def reverse_lines(path, block=1 << 16):
-    """Lines of a plain text file, last line first, read backwards in blocks (today's log is still growing)."""
-    with open(path, "rb") as fh:
-        pos = fh.seek(0, os.SEEK_END)
-        tail = b""
-        while pos > 0:
-            step = min(block, pos)
-            pos -= step
-            fh.seek(pos)
-            lines = (fh.read(step) + tail).split(b"\n")
-            tail = lines.pop(0)
-            for line in reversed(lines):
-                if line.rstrip(b"\r"):
-                    yield line.rstrip(b"\r").decode("utf-8", "replace")
-        if tail.rstrip(b"\r"):
-            yield tail.rstrip(b"\r").decode("utf-8", "replace")
-
-
-MAX_LOG_LINE = 2048  # a MikroTik connection log line is ~300 chars; longer lines are noise or abuse (regex cost)
-
-
-def _srcnat_flows(lines, router):
-    for line in lines:
-        if len(line) <= MAX_LOG_LINE and "icnat" in line:
-            f = parse_srcnat(line, router)
-            if f:
-                yield f
-
-
-def syslog_flows(router, filters, start, end, limit, keep, newest_first=True):
-    """srcnat log flows in [start, end]. Newest first reads a plain (today's) file backwards and stops early;
-    a gzipped day is read forwards keeping only its newest matches. Lines are in receive-time order."""
-    day, last = timezone.localtime(start, PKT).date(), timezone.localtime(end, PKT).date()
-    days = []
-    while day <= last:
-        days.append(day)
-        day += timedelta(days=1)
-    if newest_first:
-        days.reverse()
-    flows = []
-    for day in days:
-        need = limit + 1 - len(flows)
-        if need <= 0:
-            break
-        path = settings.ICPANEL_SYSLOG_DIR / router / f"{day}.log"
-        if newest_first and path.exists():
-            for f in _srcnat_flows(reverse_lines(path), router):
-                if f.start < start:
-                    break
-                if f.start <= end and keep(f):
-                    flows.append(f)
-                    if len(flows) > limit:
-                        break
-            continue
-        fh = open_log(path)
-        if fh is None:
-            continue
-        kept = deque(maxlen=need)
-        with fh:
-            for f in _srcnat_flows(fh, router):
-                if f.start > end:
-                    break
-                if f.start >= start and keep(f):
-                    kept.append(f)
-                    if not newest_first and len(kept) >= need:
-                        break
-        flows += reversed(kept) if newest_first else kept
-    return flows
 
 
 # ---------------------------------------------------------------- log server source (Alog, ClickHouse)
@@ -456,7 +199,7 @@ def alog_flows(router, filters, start, end, limit, keep, newest_first=True, dead
     """NAT log rows of one router from ClickHouse, filters pushed down, at most limit + 1 rows read."""
     if not settings.ICPANEL_CH_HOST:
         raise ComplianceError("Log server not configured (ICPANEL_CH_HOST is empty).")
-    remaining = (time.monotonic() + NFDUMP_TIMEOUT if deadline is None else deadline) - time.monotonic()
+    remaining = (time.monotonic() + SEARCH_TIMEOUT if deadline is None else deadline) - time.monotonic()
     if remaining <= 1:
         raise ComplianceError("Log server search timed out; narrow the time window or add filters.")
     sql, params = alog_query(router, filters, start, end, limit, newest_first)
@@ -595,17 +338,11 @@ def search(filters, start, end, *, router=None, identity=None, limit=1000, newes
         targets = [(ip, filters, start, end) for ip in routers]
     attributor = Attributor(start, end)
     flows = []
-    deadline = time.monotonic() + NFDUMP_TIMEOUT  # one budget for the whole search, not one per router
+    deadline = time.monotonic() + SEARCH_TIMEOUT  # one budget for the whole search, not one per router
     for r, flt, t0, t1 in targets:
         def keep(f, flt=flt):
             return flt.matches(f) and not (flt.unattributed and attributor.session(f))
 
-        source = routers[r].annex_a_source
-        if source == Nas.SOURCE_ALOG:
-            flows += alog_flows(r, flt, t0, t1, limit, keep, newest_first, deadline=deadline)
-        elif source == Nas.SOURCE_SYSLOG:
-            flows += syslog_flows(r, flt, t0, t1, limit, keep, newest_first)
-        else:
-            flows += nfdump_flows(r, flt, t0, t1, limit, keep, newest_first, deadline=deadline)
+        flows += alog_flows(r, flt, t0, t1, limit, keep, newest_first, deadline=deadline)
     flows.sort(key=lambda f: f.start, reverse=newest_first)
     return [attributor.row(f) for f in flows[:limit]], len(flows) > limit

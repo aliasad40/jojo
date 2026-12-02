@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Removed
+- IPFIX flows (nfcapd, UDP 2055), the "syslog srcnat" Annex-A source and Router Logs (rsyslog, UDP 5140):
+  every router sends its NAT log lines to Alog only. The router script removes the old entries on import;
+  update.sh stops nfcapd, removes the rsyslog input and deletes the stored flow and router-syslog files.
+
 ### Added
 - M0: repository skeleton, design v2, installer preflight, Phase 0 lab kit, CI (shellcheck, line endings).
 - RouterOS v6 and v7 per router (script syntax and Annex-A source follow the version).

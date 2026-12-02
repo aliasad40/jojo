@@ -8,7 +8,7 @@ readonly ROOT_DIR
 
 # shellcheck source=installer/lib/common.sh
 . "${ROOT_DIR}/installer/lib/common.sh"
-for _lib in preflight config packages system database alog app network freeradius nfcapd rsyslog chrony web \
+for _lib in preflight config packages system database alog app network freeradius legacylogs chrony web \
   firewall nassync keys finish; do
   # shellcheck source=/dev/null
   . "${ROOT_DIR}/installer/lib/${_lib}.sh"
@@ -90,8 +90,7 @@ main() {
   step_app
   step_network
   step_freeradius
-  step_nfcapd
-  step_rsyslog
+  step_legacy_logs
   step_chrony
   step_web
   step_firewall

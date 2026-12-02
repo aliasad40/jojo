@@ -5,7 +5,7 @@
 # with a password while another account (root, a provider key) has an authorized_keys file.
 
 step_firewall() {
-  log "Step 12/15: firewall defaults"
+  log "Step 11/14: firewall defaults"
   ufw default deny incoming > /dev/null
   ufw default allow outgoing > /dev/null
   undo_old_ssh_dropin

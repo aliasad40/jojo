@@ -1,7 +1,4 @@
 import csv
-import gzip
-import os
-import shutil
 import subprocess
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -18,16 +15,6 @@ from compliance.models import RadAcctExport
 from radius.models import RadAcct
 
 
-def gzip_keep_mtime(src):
-    dst = src.with_name(src.name + ".gz")
-    st = src.stat()
-    with open(src, "rb") as fi, gzip.open(dst, "wb") as fo:
-        shutil.copyfileobj(fi, fo)
-    os.utime(dst, (st.st_atime, st.st_mtime))
-    src.unlink()
-    return dst
-
-
 def seed_exported(integrity_dir):
     """First run after upgrade: rows already in an existing radacct CSV (old stop-day export) count as exported."""
     marks = {}
@@ -42,7 +29,7 @@ def seed_exported(integrity_dir):
 
 
 class Command(BaseCommand):
-    help = "Daily 00:30 as root: gzip yesterday's syslog, export closed radacct, hash files into the manifest."
+    help = "Daily 00:30 as root: export closed radacct, hash the CSV into the manifest."
 
     def add_arguments(self, parser):
         parser.add_argument("--date", type=date.fromisoformat, help="Day to process (default: yesterday, PKT)")
@@ -56,14 +43,6 @@ class Command(BaseCommand):
             self.stdout.write(f"{day} already in manifest; nothing to do")
             return
 
-        syslog_files = []
-        for router in sorted(Path(settings.ICPANEL_SYSLOG_DIR).glob("*")):
-            plain, gz = router / f"{day}.log", router / f"{day}.log.gz"
-            if plain.is_file():
-                syslog_files.append(gzip_keep_mtime(plain))
-            elif gz.is_file():
-                syslog_files.append(gz)
-
         if not RadAcctExport.objects.exists():
             seed_exported(integrity_dir)
         # Rows closed during the day plus rows closed since the last run with an earlier, back-dated stop time
@@ -72,10 +51,7 @@ class Command(BaseCommand):
         closed = RadAcct.objects.filter(acctstoptime__lt=end).exclude(
             radacctid__in=RadAcctExport.objects.values("radacctid"))
         csv_path = integrity_dir / f"radacct-{day}.csv"
-        flow_files = sorted(
-            p for p in Path(settings.ICPANEL_FLOW_DIR).glob(f"*/{day:%Y/%m/%d}/*") if p.is_file()
-        )
-        files = [*flow_files, *syslog_files, csv_path]
+        files = [csv_path]
         with transaction.atomic():  # markers commit only with the manifest entry: a crash re-exports, never loses
             rows = list(closed.order_by("radacctid").values_list(*RADACCT_FIELDS))  # radacctid first
             with open(csv_path, "w", encoding="utf-8", newline="") as fh:

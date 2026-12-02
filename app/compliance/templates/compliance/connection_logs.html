@@ -5,7 +5,6 @@
   <div>
     <h1 class="page-title"><i class="bi bi-shield-check"></i> Connection Logs (Annex-A)</h1>
     <p class="page-sub">{% if latest %}Latest connections, all routers. {% endif %}{% if start %}Window {{ start|date:"d-m-Y H:i:s" }} to {{ end|date:"d-m-Y H:i:s" }} PKT{% endif %}</p>
-    {% include "compliance/_sources.html" %}
   </div>
   <div class="page-actions">
     <a class="btn btn-light" href="{% url 'compliance:connection_logs' %}"><i class="bi bi-arrow-clockwise"></i> Latest</a>

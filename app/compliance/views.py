@@ -12,26 +12,21 @@ from django.views.decorators.http import require_http_methods
 from core.audit import audit
 from core.roles import COMPLIANCE, role_required
 from customers.models import ANNEX_B_COLUMNS
-from radius.models import Nas, RadAcct
+from radius.models import RadAcct
 
 from . import annexa
 from .annexa import ANNEX_A_COLUMNS, LATEST_LIMIT, LATEST_WINDOW, NOT_FOUND, ComplianceError, Filters
 from .exports import table_response
-from .forms import AnnexBForm, ArchiveForm, ConnectionSearchForm, RouterLogForm, SessionHistoryForm, export_format
+from .forms import AnnexBForm, ArchiveForm, ConnectionSearchForm, SessionHistoryForm, export_format
 from .models import ArchiveJob
 
 ROW_LIMITS = {None: 1000, "xlsx": 100_000, "csv": 100_000, "pdf": 5000}
-LOG_LINE_CAP = 2000
 TEMPLATE = "compliance/connection_logs.html"
 
 
 @role_required(COMPLIANCE)
 def home(request):
-    return render(request, "compliance/home.html", {"routers": _routers()})
-
-
-def _routers():
-    return Nas.objects.only("name", "annex_a_source")
+    return render(request, "compliance/home.html")
 
 
 @role_required(COMPLIANCE)
@@ -47,8 +42,7 @@ def connection_logs(request):
     else:
         form = ConnectionSearchForm(request.POST)
         if not form.is_valid():
-            return render(request, TEMPLATE, {"form": form, "limits": ROW_LIMITS, "limit": ROW_LIMITS[None],
-                                              "routers": _routers()})
+            return render(request, TEMPLATE, {"form": form, "limits": ROW_LIMITS, "limit": ROW_LIMITS[None]})
         d = form.cleaned_data
         fmt = export_format(request.POST.get("export"))
         start, end, filters, sort = d["start"], d["end"], d["filters"], d["sort"]
@@ -58,7 +52,7 @@ def connection_logs(request):
         inputs = {**form.inputs(), "format": fmt or "screen"}
     inputs.update(start=start.isoformat(), end=end.isoformat())
     context = {"form": form, "limits": ROW_LIMITS, "limit": limit, "start": start, "end": end,
-               "latest": request.method == "GET", "columns": ANNEX_A_COLUMNS, "routers": _routers()}
+               "latest": request.method == "GET", "columns": ANNEX_A_COLUMNS}
     try:
         rows, truncated = annexa.search(filters, start, end, router=router, identity=identity, limit=limit,
                                         newest_first=sort != "asc")
@@ -114,30 +108,6 @@ def session_history(request):
         audit(request, "compliance.session_history",
               after={"username": username, "rows": qs.count(), "page": page.number})
     return render(request, "compliance/sessions.html", {"form": form, "page": page})
-
-
-@role_required(COMPLIANCE)
-def router_logs(request):
-    form = RouterLogForm(request.GET or None)
-    lines, capped, found = [], False, False
-    if form.is_bound and form.is_valid():
-        d = form.cleaned_data
-        # Path built only from a Nas row and a parsed date: no traversal from user input.
-        fh = annexa.open_log(Path(settings.ICPANEL_SYSLOG_DIR) / d["router"].ip / f"{d['date']}.log")
-        if fh:
-            found = True
-            needle = d["q"].lower()
-            with fh:
-                for line in fh:
-                    if needle in line.lower():
-                        if len(lines) >= LOG_LINE_CAP:
-                            capped = True
-                            break
-                        lines.append(line.rstrip("\n"))
-        audit(request, "compliance.router_logs",
-              after={"router": d["router"].name, "date": str(d["date"]), "q": d["q"], "rows": len(lines)})
-    return render(request, "compliance/router_logs.html",
-                  {"form": form, "lines": lines, "capped": capped, "found": found, "cap": LOG_LINE_CAP})
 
 
 @role_required(COMPLIANCE)

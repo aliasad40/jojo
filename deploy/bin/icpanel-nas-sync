@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # icpanel-nas-sync: regenerate everything that depends on the router list, from the database.
-#   - ufw: 1812,1813,514,5140,2055,123/udp and 514/tcp from each active router; 80 open; 22 and 443 open
+#   - ufw: 1812,1813,514,123/udp and 514/tcp from each active router; 80 open; 22 and 443 open
 #     (22 rate-limited) or limited to SiteSettings.admin_allow_list when it is set
 #   - Alog: the router list in its SQLite metadata (authorised senders on 514), then its Redis cache cleared
-#   - chrony `allow` per router, nfcapd sources (nfcapd disabled while no router is active), per-router flow dirs
-#   - restarts FreeRADIUS (it loads clients only at start), and nfcapd/chrony when their config changed
+#   - chrony `allow` per router
+#   - restarts FreeRADIUS (it loads clients only at start), and chrony when its config changed
 # Runs as root. The panel calls it through sudoers with NO arguments: it takes nothing from the caller,
 # and every IP read from the database is validated before use.
 set -Eeuo pipefail
@@ -12,12 +12,10 @@ umask 022
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly DB_NAME=icpanel
-readonly FLOW_DIR=/var/lib/icpanel/flows
 readonly CHRONY_FILE=/etc/chrony/conf.d/icpanel.conf
-readonly NFCAPD_FILE=/etc/icpanel/nfcapd.sources
 readonly LOCK_FILE=/run/icpanel-nas-sync.lock
 readonly RULE_TAG=icpanel
-readonly ROUTER_UDP_PORTS=1812,1813,514,5140,2055,123  # 514 Alog (firewall), 5140 rsyslog (system, ppp)
+readonly ROUTER_UDP_PORTS=1812,1813,514,123  # RADIUS auth/acct, 514 Alog (NAT logs), 123 NTP
 readonly ROUTER_TCP_PORTS=514                         # Alog also accepts syslog over TCP
 
 die()  { printf 'icpanel-nas-sync: %s\n' "$*" >&2; exit 1; }
@@ -57,7 +55,7 @@ load_routers() {
   while IFS=$'\t' read -r ip name; do
     [[ -n ${ip} ]] || continue
     if ! valid_ipv4 "${ip}"; then warn "skipping router with invalid IP '${ip}'"; continue; fi
-    # nfcapd ident: the router name reduced to safe characters, unique.
+    # Alog name: the router name reduced to safe characters, unique.
     ident=${name//[^A-Za-z0-9_-]/_}
     ident=${ident:0:32}
     if [[ -z ${ident} || -n ${seen[${ident}]:-} ]]; then ident="nas_${ip//./_}"; fi
@@ -124,39 +122,10 @@ load_allow_list() {
   fi
 }
 
-# FLOW_DIR is writable by icpanel, so root must not create or chown anything in it: a planted symlink
-# would make root change a file elsewhere. The flow dirs are made as icpanel. Per-router syslog dirs are
-# created by rsyslog itself (createDirs, setgid parent /var/log/icpanel/syslog, 2770 syslog:icpanel).
-make_dirs() {
-  local ip
-  for ip in "${ROUTER_IPS[@]}"; do
-    (cd / && runuser -u icpanel -- install -d -m 0750 "${FLOW_DIR}/${ip}")
-  done
-}
-
 sync_chrony() {
   local ip content="# Managed by icpanel-nas-sync: serve NTP to active routers only."
   for ip in "${ROUTER_IPS[@]}"; do content+=$'\n'"allow ${ip}"; done
   if write_if_changed "${CHRONY_FILE}" "${content}"; then systemctl restart chrony; fi
-}
-
-sync_nfcapd() {
-  local i sources=""
-  for i in "${!ROUTER_IPS[@]}"; do
-    sources+="${sources:+ }-n ${ROUTER_IDENTS[i]},${ROUTER_IPS[i]},${FLOW_DIR}/${ROUTER_IPS[i]}"
-  done
-  local content="# Managed by icpanel-nas-sync."$'\n'"NFCAPD_SOURCES=\"${sources}\""
-  # nfcapd with no source exits at once; disabled, it does not loop on Restart= after a reboot.
-  if (( ${#ROUTER_IPS[@]} == 0 )); then
-    write_if_changed "${NFCAPD_FILE}" "${content}" || true
-    systemctl disable --now --quiet icpanel-nfcapd.service
-    warn "no active routers: nfcapd disabled"
-    return 0
-  fi
-  systemctl enable --quiet icpanel-nfcapd.service
-  if write_if_changed "${NFCAPD_FILE}" "${content}" || ! systemctl is-active --quiet icpanel-nfcapd.service; then
-    systemctl restart icpanel-nfcapd.service
-  fi
 }
 
 # Every rule this helper adds carries comment 'icpanel'. Remove them all, then add the current set.
@@ -197,10 +166,8 @@ main() {
 
   load_routers
   load_allow_list
-  make_dirs
   sync_ufw
   sync_chrony
-  sync_nfcapd
   systemctl restart freeradius
   sync_alog
   printf 'icpanel-nas-sync: %d active router(s) synced\n' "${#ROUTER_IPS[@]}"

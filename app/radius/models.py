@@ -12,17 +12,10 @@ from core.crypto import decrypt, encrypt
 
 class Nas(models.Model):
     VERSIONS = [(6, "RouterOS v6"), (7, "RouterOS v7")]
-    SOURCE_IPFIX = "ipfix"
-    SOURCE_SYSLOG = "syslog"
-    SOURCE_ALOG = "alog"
-    ANNEX_A_SOURCES = [
-        (SOURCE_ALOG, "Log server (Alog)"), (SOURCE_IPFIX, "IPFIX flows"), (SOURCE_SYSLOG, "Syslog srcnat logging"),
-    ]
 
     name = models.CharField(max_length=40, unique=True)
     ip = models.GenericIPAddressField(protocol="IPv4", unique=True, help_text="Static LAN IP facing the server")
     routeros_version = models.PositiveSmallIntegerField(choices=VERSIONS, default=7)
-    annex_a_source = models.CharField(max_length=10, choices=ANNEX_A_SOURCES, blank=True)
     radius_secret = models.CharField(max_length=64)
     api_user = models.CharField(max_length=40, default="icpanel")
     api_password_enc = models.TextField(blank=True)
@@ -38,11 +31,6 @@ class Nas(models.Model):
 
     def __str__(self):
         return self.name
-
-    def save(self, *args, **kwargs):
-        if not self.annex_a_source:
-            self.annex_a_source = self.SOURCE_ALOG
-        super().save(*args, **kwargs)
 
     @property
     def api_password(self):

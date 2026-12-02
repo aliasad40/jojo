@@ -9,8 +9,6 @@ os.environ.setdefault("ICPANEL_FERNET_KEY", "x2k0X0ZpZm1xQ1dNSWcwWjB4cVRvb2JqTlh
 os.environ.setdefault("ICPANEL_DEBUG", "1")
 _tmp = tempfile.mkdtemp(prefix="icpanel-test-")
 for _name, _sub in [
-    ("ICPANEL_FLOW_DIR", "flows"),
-    ("ICPANEL_SYSLOG_DIR", "syslog"),
     ("ICPANEL_ARCHIVE_DIR", "archive"),
     ("ICPANEL_INTEGRITY_DIR", "integrity"),
     ("ICPANEL_BACKUP_DIR", "backups"),

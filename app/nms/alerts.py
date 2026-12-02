@@ -1,7 +1,7 @@
 """Open and resolve alerts. Any module may call these; nms.notify sends the messages later.
 
 Kinds used across the project: router_down, router_rebooted, interface_down, high_cpu, ppp_drop,
-router_clock, server_clock, radius_down, flow_stale, disk, job_failed, backup_stale, offsite_stale.
+router_clock, server_clock, radius_down, disk, job_failed, backup_stale, offsite_stale.
 """
 
 from django.db import transaction

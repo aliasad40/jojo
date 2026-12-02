@@ -12,7 +12,7 @@ GET_PAGES = {
         "customers:package_create", "radius:online", "radius:routers", "radius:router_create",
         "billing:invoices", "billing:invoice_create", "billing:payments", "billing:cash_summary",
         "helpdesk:tickets", "helpdesk:ticket_new", "helpdesk:report", "compliance:home",
-        "compliance:connection_logs", "compliance:annex_b", "compliance:sessions", "compliance:router_logs",
+        "compliance:connection_logs", "compliance:annex_b", "compliance:sessions",
         "compliance:archive", "core:settings", "core:users", "core:user_new", "core:audit",
     ],
     OPERATOR: [

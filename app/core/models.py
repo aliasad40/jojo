@@ -42,7 +42,6 @@ def default_alert_rules():
         "ppp_drop_min_users": 3,
         "ppp_drop_window_minutes": 5,
         "clock_drift_seconds": 2,
-        "flow_stale_minutes": 15,
         "disk_warning_percent": 80,
         "disk_critical_percent": 90,
         "backup_stale_hours": 26,

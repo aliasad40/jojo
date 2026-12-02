@@ -13,12 +13,11 @@ class NasForm(forms.ModelForm):
     class Meta:
         model = Nas
         fields = [
-            "name", "ip", "routeros_version", "annex_a_source", "api_user", "api_port", "api_tls",
+            "name", "ip", "routeros_version", "api_user", "api_port", "api_tls",
             "monitored_interfaces", "location", "is_active",
         ]
-        labels = {"ip": "IP address", "routeros_version": "RouterOS version", "annex_a_source": "Annex-A source",
+        labels = {"ip": "IP address", "routeros_version": "RouterOS version",
                   "api_user": "API user", "api_port": "API port", "api_tls": "API over TLS (api-ssl)"}
-        help_texts = {"annex_a_source": "Leave empty for the default: Log server (Alog)."}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

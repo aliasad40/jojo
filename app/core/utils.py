@@ -15,7 +15,7 @@ NAS_SYNC_ARGV = ["sudo", "-n", "/usr/local/sbin/icpanel-nas-sync"]
 
 
 def run_nas_sync():
-    """Run the root helper that rewrites ufw/chrony/nfcapd/FreeRADIUS from the database. Returns (ok, message)."""
+    """Run the root helper that rewrites ufw/chrony/FreeRADIUS from the database. Returns (ok, message)."""
     import subprocess
 
     try:
@@ -32,12 +32,11 @@ def run_nas_sync():
 SERVICE_CONTROL = "/usr/local/sbin/icpanel-service-control"
 SERVICES = {
     "freeradius": ("FreeRADIUS", "Subscribers cannot log in for ~5 s."),
-    "rsyslog": ("rsyslog (Router Logs)", ""),
+    "rsyslog": ("rsyslog (system log)", ""),
     "chrony": ("chrony (NTP)", ""),
     "nginx": ("nginx", "This page will disconnect for a few seconds."),
     "icpanel-web": ("Panel web (gunicorn)", "This page will disconnect for a few seconds."),
     "icpanel-nms": ("NMS poller", ""),
-    "icpanel-nfcapd": ("nfcapd (IPFIX)", ""),
     "network-log-server-receiver": ("Log server receiver (Alog)", ""),
     "network-log-server-worker": ("Log server worker (Alog)", ""),
     "redis-server": ("Redis", ""),

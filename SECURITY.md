@@ -14,5 +14,5 @@ Only the latest release receives security fixes.
 
 ## Scope notes
 
-- Router ↔ server traffic (RADIUS, syslog, IPFIX) is designed for a trusted local LAN and is not encrypted. Routing it over the Internet is an unsupported deployment.
+- Router ↔ server traffic (RADIUS, NAT syslog to Alog) is designed for a trusted local LAN and is not encrypted. Routing it over the Internet is an unsupported deployment.
 - Secrets live in `/etc/icpanel/icpanel.env` (mode 600). Never commit an `install.conf`, `.env` or generated `.rsc` file.

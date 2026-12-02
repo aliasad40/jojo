@@ -3,7 +3,7 @@
 # The FreeRADIUS tables are created by the Django migrations (radius app), not by a schema file.
 
 step_database() {
-  log "Step 4/15: env file and PostgreSQL"
+  log "Step 4/14: env file and PostgreSQL"
   [[ -f ${ENV_FILE} ]] || install -m 0640 -o root -g icpanel /dev/null "${ENV_FILE}"
   write_secrets
   write_settings
@@ -32,8 +32,6 @@ write_settings() {  # follow the install answers on every run
   env_set ICPANEL_DB_PORT 5432
   env_set ICPANEL_STATIC_ROOT "${STATIC_DIR}"
   env_set ICPANEL_MEDIA_ROOT "${MEDIA_DIR}"
-  env_set ICPANEL_FLOW_DIR "${FLOW_DIR}"
-  env_set ICPANEL_SYSLOG_DIR "${SYSLOG_DIR}"
   env_set ICPANEL_ARCHIVE_DIR "${ARCHIVE_DIR}"
   env_set ICPANEL_INTEGRITY_DIR "${INTEGRITY_DIR}"
   env_set ICPANEL_BACKUP_DIR "${BACKUP_DIR}"

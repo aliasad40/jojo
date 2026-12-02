@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Remove icpanel. By default the app and the Alog services go and the data stays: database, /etc/icpanel,
-# flows, syslog, archive, integrity manifest, backups, and Alog's ClickHouse NAT logs, config and archive.
+# archive, integrity manifest, backups, and Alog's ClickHouse NAT logs, config and archive.
 #   --purge  also deletes all of that. Refused unless an Archive Export covering the retention window
 #            exists (or --i-understand-compliance-loss is given), a typed confirmation that Alog's NAT-log
 #            archive was copied off the server, and a final typed confirmation.
@@ -51,7 +51,7 @@ check_purge_allowed() {
   warn "--purge drops the ClickHouse NAT logs (network_logs) and deletes Alog's archive ${ALOG_BACKUP_DIR}/archive."
   read -r -p "Type ALOG ARCHIVE COPIED once that archive is copied OFF this server: " answer
   [[ ${answer} == "ALOG ARCHIVE COPIED" ]] || die "Aborted: copy ${ALOG_BACKUP_DIR}/archive off the server first"
-  read -r -p "Type DELETE ALL DATA to delete the database, logs, flows, backups and settings: " answer
+  read -r -p "Type DELETE ALL DATA to delete the database, logs, backups and settings: " answer
   [[ ${answer} == "DELETE ALL DATA" ]] || die "Aborted"
 }
 

@@ -2,7 +2,7 @@
 # Step 6: the server LAN IP is configured and static; the first router answers ping.
 
 step_network() {
-  log "Step 6/15: network check"
+  log "Step 6/14: network check"
   local line
   line=$(ip -4 -o addr show | awk -v ip="${CFG[SERVER_IP]}" '{split($4, a, "/"); if (a[1] == ip) print}')
   [[ -n ${line} ]] || die "Server LAN IP ${CFG[SERVER_IP]} is not configured on this server"

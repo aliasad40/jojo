@@ -4,7 +4,7 @@
 readonly MIKROTIK_SCRIPT=/root/icpanel-mikrotik.rsc
 
 step_app() {
-  log "Step 5/15: application"
+  log "Step 5/14: application"
   rsync -a --delete --exclude '__pycache__/' --exclude '*.pyc' --exclude 'dev.sqlite3' \
     --exclude '.pytest_cache/' --exclude 'media/' --exclude 'staticfiles/' \
     "${ROOT_DIR}/app/" "${ICPANEL_HOME}/app/"

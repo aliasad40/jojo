@@ -209,7 +209,7 @@ alog_units() {
   install_dropin alog-onfailure.conf network-log-server-receiver.service network-log-server-worker.service \
     network-log-server-maintenance.service
   systemctl enable "${ALOG_UNITS[@]}"
-  # On an update from a pre-Alog install rsyslog still holds UDP 514 until step 9 moves it to 5140;
+  # On an update from a pre-Alog install rsyslog still holds UDP 514 until step 8 removes its icpanel input;
   # the receiver (Restart=always) binds as soon as it is free.
   if (( ALOG_CHANGED )); then
     systemctl restart "${ALOG_UNITS[@]}"

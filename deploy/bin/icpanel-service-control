@@ -24,7 +24,6 @@ declare -rA UNITS=(
   [nginx]=nginx.service
   [icpanel-web]=icpanel-web.service
   [icpanel-nms]=icpanel-nms.service
-  [icpanel-nfcapd]=icpanel-nfcapd.service
   [network-log-server-receiver]=network-log-server-receiver.service
   [network-log-server-worker]=network-log-server-worker.service
   [redis-server]=redis-server.service
@@ -32,7 +31,7 @@ declare -rA UNITS=(
   [postgresql]=postgresql.service
 )
 # Output order for status.
-readonly KEYS=(freeradius rsyslog chrony nginx icpanel-web icpanel-nms icpanel-nfcapd network-log-server-receiver
+readonly KEYS=(freeradius rsyslog chrony nginx icpanel-web icpanel-nms network-log-server-receiver
   network-log-server-worker redis-server clickhouse-server postgresql)
 
 # Caller-supplied text goes to syslog only after unsafe characters are replaced.

@@ -226,28 +226,6 @@ def test_backup_and_offsite_stale(site, settings, tmp_path):
         assert not is_open("offsite_stale")
 
 
-def test_flow_stale_only_for_ipfix_routers(nas, site, settings, tmp_path):
-    settings.ICPANEL_FLOW_DIR = tmp_path
-    nas.annex_a_source = "ipfix"  # new routers default to alog
-    nas.save()
-    with mock.patch.object(rules, "_active", return_value=True):
-        rules.check_flows(site)
-        assert is_open("flow_stale", nas)  # ipfix router, no files yet
-        day = timezone.localdate()
-        _touch(tmp_path / nas.ip / f"{day:%Y/%m/%d}" / f"nfcapd.{day:%Y%m%d}0000", 0.1)
-        rules.check_flows(site)
-        assert not is_open("flow_stale", nas)
-        nas.annex_a_source = "syslog"
-        nas.save()
-        rules.check_flows(site)
-    assert not Alert.objects.filter(kind="flow_stale", nas=None).exists()
-    with mock.patch.object(rules, "_active", return_value=False):
-        nas.annex_a_source = "ipfix"
-        nas.save()
-        rules.check_flows(site)
-    assert is_open("flow_stale")
-
-
 def test_open_alert_updates_message_without_renotify(nas):
     from nms.alerts import open_alert
 
