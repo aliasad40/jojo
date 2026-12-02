@@ -28,11 +28,13 @@
   @media screen { .pta-page.pta-off:not(.pta-printing) { display: none; } [data-table] { overflow-x: auto; }
     .pta-small { min-width: 1100px; } }
   @page { size: A4 landscape; margin: 10mm; }
+  @page pta-portrait { size: A4 portrait; margin: 15mm; }  /* Documents Checklist; Pages 1-5 stay landscape */
   @media print {
     .page-head, .pta-steps, .no-print, .sample-banner, .pta-page button { display: none !important; }
     .pta-layout > * { width: 100% !important; flex: 0 0 100% !important; max-width: 100% !important; }
     .pta-page { display: block !important; break-after: page; }
     .pta-page:last-child { break-after: auto; }
+    .pta-page:first-child { page: pta-portrait; }  /* the checklist is the first section */
     .pta-sheet { border: 0; padding: 0; background: #fff; color: #000; }
     ::placeholder { color: transparent !important; }
     textarea, input { border: 0 !important; background: transparent !important; resize: none; appearance: none; }
