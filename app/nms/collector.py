@@ -55,7 +55,7 @@ def ping(ip):
         return False
 
 
-def _connect(nas):
+def connect_api(nas):
     kwargs = {"timeout": API_TIMEOUT, "port": nas.api_port}
     if nas.api_tls:
         ctx = ssl.create_default_context()
@@ -85,7 +85,7 @@ def read_router(nas, traffic=()):
     """
     data = {"reachable": ping(nas.ip), "interfaces": {}}
     try:
-        api = _connect(nas)
+        api = connect_api(nas)
     except Exception as exc:  # connection refused, timeout, login failure, TLS error
         log.warning("nms: API connect to %s (%s) failed: %s", nas.name, nas.ip, type(exc).__name__)
         return data
@@ -123,7 +123,7 @@ def read_router(nas, traffic=()):
 def interface_names(nas):
     """Static (non-dynamic) interface names from the router, or None when the API is not reachable."""
     try:
-        api = _connect(nas)
+        api = connect_api(nas)
     except Exception as exc:  # connection refused, timeout, login failure, TLS error
         log.info("nms: API connect to %s failed: %s", nas.name, type(exc).__name__)
         return None

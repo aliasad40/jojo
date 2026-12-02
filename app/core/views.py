@@ -45,6 +45,7 @@ from core.roles import ADMIN, ALL_ROLES, has_role, role_required
 from core.utils import SERVICES, client_ip, run_nas_sync, service_control, service_states
 from customers.models import Area, City, District
 from customers.services import fill_district
+from radius.views import nas_rows
 
 ICPANEL_VERSION = "1.0.0-beta"
 
@@ -55,7 +56,7 @@ TABS = [
     ("tax", "Tax & billing"),
     ("taxrates", "Tax rates"),
     ("cities", "Cities, districts & areas"),
-    ("routers", "Routers"),
+    ("nas", "NAS"),
     ("notifications", "Notifications"),
     ("portmap", "Port-to-app map"),
     ("offsite", "Off-site & allow-list"),
@@ -67,7 +68,7 @@ TAB_ICONS = {
     "tax": "bi-percent",
     "taxrates": "bi-calculator",
     "cities": "bi-geo-alt",
-    "routers": "bi-router",
+    "nas": "bi-router",
     "notifications": "bi-bell",
     "portmap": "bi-diagram-3",
     "offsite": "bi-cloud-arrow-up",
@@ -159,6 +160,8 @@ def settings_view(request):
     if tab == "cities":
         ctx["cities"] = City.objects.prefetch_related("areas")
         ctx["districts"] = District.objects.all()
+    elif tab == "nas":
+        ctx["routers"] = nas_rows()
     elif tab == "portmap":
         ctx["ports"] = PortAppMap.objects.all()
     elif tab == "taxrates":

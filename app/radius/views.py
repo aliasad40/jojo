@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import content_disposition_header
 from django.views.decorators.http import require_POST
@@ -13,9 +14,10 @@ from core.audit import audit
 from core.roles import ADMIN, OPERATOR, role_required
 from core.utils import run_nas_sync
 from customers.models import Service
+from nms import collector
 from radius.forms import NasForm
 from radius.models import Nas, RadAcct
-from radius.services import SELFTEST_USER, disconnect_session, render_mikrotik_script
+from radius.services import SELFTEST_USER, disconnect_session, render_mikrotik_script, secret_matches
 
 
 def _random(length=24):
@@ -72,16 +74,21 @@ def online_disconnect(request, pk):
     return redirect("radius:online")
 
 
-# ---- Routers (Admin, under Settings) ----
+# ---- NAS (Admin; also shown in Settings > NAS) ----
+
+
+def nas_rows():
+    """Every NAS with .in_use (has services, so it cannot be deleted); for radius/_nas_table.html."""
+    routers = list(Nas.objects.all())
+    in_use = set(Service.objects.values_list("nas_id", flat=True).distinct())
+    for nas in routers:
+        nas.in_use = nas.pk in in_use
+    return routers
 
 
 @role_required(ADMIN)
 def router_list(request):
-    routers = Nas.objects.all()
-    in_use = set(Service.objects.values_list("nas_id", flat=True).distinct())
-    for nas in routers:
-        nas.in_use = nas.pk in in_use
-    return render(request, "radius/routers.html", {"routers": routers})
+    return render(request, "radius/routers.html", {"routers": nas_rows()})
 
 
 @role_required(ADMIN)
@@ -98,7 +105,7 @@ def router_edit(request, pk=None):
             nas.save()
             audit(request, "nas.update" if pk else "nas.create", obj=nas, before=before, after=_nas_state(nas))
         _nas_sync(request)
-        messages.success(request, f"Router {nas.name} saved.")
+        messages.success(request, f"NAS {nas.name} saved.")
         return redirect("radius:routers")
     return render(request, "radius/router_form.html", {"form": form, "nas": nas})
 
@@ -107,14 +114,14 @@ def router_edit(request, pk=None):
 def router_delete(request, pk):
     nas = get_object_or_404(Nas, pk=pk)
     if Service.objects.filter(nas=nas).exists():
-        messages.error(request, f"Router {nas.name} has services and cannot be deleted.")
+        messages.error(request, f"NAS {nas.name} has services and cannot be deleted.")
         return redirect("radius:routers")
     if request.method == "POST":
         with transaction.atomic():
             audit(request, "nas.delete", obj=nas, before=_nas_state(nas))
             nas.delete()
         _nas_sync(request)
-        messages.success(request, f"Router {nas.name} deleted.")
+        messages.success(request, f"NAS {nas.name} deleted.")
         return redirect("radius:routers")
     return render(request, "radius/router_delete.html", {"nas": nas})
 
@@ -125,5 +132,64 @@ def router_script(request, pk):
     audit(request, "nas.script_download", obj=nas)
     response = HttpResponse(render_mikrotik_script(nas), content_type="text/plain; charset=utf-8")
     response["Content-Disposition"] = content_disposition_header(True, f"icpanel-{nas.name}.rsc")
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def _back(request):
+    """Where a NAS action returns: Settings > NAS when started there, else the NAS page."""
+    if request.POST.get("next") == "settings":
+        return f"{reverse('core:settings')}?tab=nas"
+    return reverse("radius:routers")
+
+
+def _api_check(nas):
+    try:
+        api = collector.connect_api(nas)
+        try:
+            identity = next(iter(api.path("system", "identity")), {}).get("name", "?")
+            version = next(iter(api.path("system", "resource")), {}).get("version", "?")
+        finally:
+            api.close()
+    except Exception as exc:  # refused, timeout, login failure, TLS error
+        return False, f"{type(exc).__name__}: {str(exc)[:120]}".rstrip(": ")
+    return True, f"logged in as {nas.api_user}: {identity}, RouterOS {version}"
+
+
+@require_POST
+@role_required(ADMIN)
+def nas_test(request, pk):
+    """Connection test: ping, RouterOS API login and the RADIUS secret. Changes nothing on the router."""
+    nas = get_object_or_404(Nas, pk=pk)
+    reachable = collector.ping(nas.ip)
+    api_ok, api_detail = _api_check(nas)
+    secret = secret_matches(nas)
+    checks = [
+        ("Ping", reachable, "replies" if reachable else "no reply"),
+        ("API", api_ok, api_detail),
+        ("RADIUS secret", secret, {True: "matches (the NAS answered a test Disconnect-Request)",
+                                   False: "no answer on UDP 3799: wrong secret, or /radius incoming off or blocked",
+                                   None: "could not run radclient on this server"}[secret]),
+    ]
+    # Plain keys: the audit masks any key containing "secret".
+    audit(request, "nas.test", obj=nas, after={"ping": reachable, "api": api_ok, "radius": secret})
+    for name, ok, detail in checks:
+        (messages.success if ok else messages.error)(request, f"{nas.name} {name}: {detail}")
+    return redirect(_back(request))
+
+
+@role_required(ADMIN)
+def nas_secret(request, pk):
+    """New random RADIUS secret for one NAS. FreeRADIUS takes it at once; the router needs the shown command."""
+    nas = get_object_or_404(Nas, pk=pk)
+    if request.method != "POST":
+        return render(request, "radius/nas_secret.html", {"nas": nas})
+    with transaction.atomic():
+        nas.radius_secret = _random()
+        nas.save(update_fields=["radius_secret"])
+        audit(request, "nas.secret_change", obj=nas)  # the secret itself is never logged
+    _nas_sync(request)
+    response = render(request, "radius/nas_secret.html", {
+        "nas": nas, "command": f'/radius set [find comment=icpanel] secret="{nas.radius_secret}"'})
     response["Cache-Control"] = "no-store"
     return response

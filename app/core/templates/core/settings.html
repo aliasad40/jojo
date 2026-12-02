@@ -99,15 +99,12 @@
       </div>
     </div>
 
-  {% elif tab == "routers" %}
-    {% url 'radius:routers' as routers_url %}
-    <div class="panel-card">
-      <div class="panel-card-head">Routers</div>
-      <div class="panel-card-body">
-        <p>Routers (NAS), their RADIUS secrets and the MikroTik setup script are managed on the Routers page.</p>
-        {% if routers_url %}<a class="btn btn-primary" href="{{ routers_url }}"><i class="bi bi-router" aria-hidden="true"></i> Open Routers</a>{% else %}<p class="text-body-secondary">The Routers page is not installed.</p>{% endif %}
-      </div>
+  {% elif tab == "nas" %}
+    <div class="page-head mb-3">
+      <p class="page-sub m-0">MikroTik routers (NAS) that send PPPoE logins to this panel.</p>
+      <div class="page-actions"><a class="btn btn-primary btn-sm" href="{% url 'radius:router_create' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New NAS</a></div>
     </div>
+    {% include "radius/_nas_table.html" with back="settings" %}
 
   {% elif tab == "taxrates" %}
     <div class="page-head mb-3">

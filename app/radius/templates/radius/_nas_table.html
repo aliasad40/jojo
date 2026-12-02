@@ -1,0 +1,30 @@
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Name</th><th>IP</th><th>RouterOS</th><th>Location</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+    {% for nas in routers %}
+      <tr>
+        <td data-label="Name" class="fw-semibold">{{ nas.name }}</td>
+        <td data-label="IP" class="mono">{{ nas.ip }}</td>
+        <td data-label="RouterOS">v{{ nas.routeros_version }}</td>
+        <td data-label="Location">{{ nas.location|default:"-" }}</td>
+        <td data-label="Status">{% if nas.is_active %}<span class="badge-status status-active">Active</span>{% else %}<span class="badge-status status-disabled">Disabled</span>{% endif %}</td>
+        <td class="table-actions">
+          <a class="btn btn-light btn-sm" href="{% url 'radius:router_edit' nas.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
+          <form method="post" action="{% url 'radius:nas_test' nas.pk %}" class="d-inline">{% csrf_token %}{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}
+            <button class="btn btn-light btn-sm"><i class="bi bi-activity" aria-hidden="true"></i> Test</button></form>
+          <div class="dropdown d-inline-block">
+            <button class="btn btn-light btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">More</button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="{% url 'radius:nas_secret' nas.pk %}"><i class="bi bi-key" aria-hidden="true"></i> Change RADIUS secret</a></li>
+              <li><a class="dropdown-item" href="{% url 'radius:router_script' nas.pk %}"><i class="bi bi-download" aria-hidden="true"></i> MikroTik script</a></li>
+              {% if not nas.in_use %}<li><a class="dropdown-item text-danger" href="{% url 'radius:router_delete' nas.pk %}"><i class="bi bi-trash" aria-hidden="true"></i> Delete</a></li>{% endif %}
+            </ul>
+          </div>
+        </td>
+      </tr>
+    {% empty %}<tr><td colspan="6"><div class="empty-state"><i class="bi bi-router" aria-hidden="true"></i><p>No NAS yet.</p><a class="btn btn-primary" href="{% url 'radius:router_create' %}">Add the first one</a></div></td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="alert alert-warning small"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> The script contains the RADIUS secret and API password. Apply it from a Safe Mode session after <code>/system backup save</code> and <code>/export</code>.</div>

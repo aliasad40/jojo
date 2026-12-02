@@ -163,12 +163,12 @@ def test_collector_reads_counters(nas):
     api = mock.MagicMock()
     api.path.side_effect = lambda *p: iter(rows.get(p, []))
     with mock.patch.object(collector, "ping", return_value=True), \
-            mock.patch.object(collector, "_connect", return_value=api):
+            mock.patch.object(collector, "connect_api", return_value=api):
         data = collector.read_router(nas, {"ether1", "missing"})
         assert data["counters"] == {"ether1": (123, 456)} and data["counters_at"] is not None
         assert "counters" not in collector.read_router(nas)
         assert real_interface_names(nas) == ["ether1", "ether2"]  # dynamic PPPoE interfaces left out
-    with mock.patch.object(collector, "_connect", side_effect=OSError):
+    with mock.patch.object(collector, "connect_api", side_effect=OSError):
         assert real_interface_names(nas) is None
 
 

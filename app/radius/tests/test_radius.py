@@ -279,3 +279,58 @@ def test_router_screens(login, run, make_customer, nas):
     client.post(reverse("radius:router_delete", args=[edge.pk]))
     assert not Nas.objects.filter(pk=edge.pk).exists()
     assert AuditLog.objects.filter(action="nas.delete").exists()
+
+
+@pytest.mark.django_db
+def test_nas_page_in_settings_and_old_url(login, nas, settings):
+    settings.ROOT_URLCONF = "icpanel.urls"  # the real Settings page, not the stub
+    client = login("Admin")
+    html = client.get(reverse("core:settings") + "?tab=nas").content.decode()
+    assert "core1" in html and 'name="next" value="settings"' in html
+    assert client.get("/radius/routers/")["Location"] == reverse("radius:routers")
+    assert login("Operator").get(reverse("core:settings") + "?tab=nas").status_code == 403
+
+
+@pytest.mark.django_db
+def test_nas_connection_test(login, run, nas, monkeypatch, settings):
+    settings.ROOT_URLCONF = "icpanel.urls"
+    from unittest import mock
+
+    from nms import collector
+
+    api = mock.Mock()
+    api.path.side_effect = lambda *p: iter([{"name": "R1"}] if p == ("system", "identity") else [{"version": "7.16"}])
+    monkeypatch.setattr(collector, "connect_api", lambda n: api)
+    run.return_value = completed("Received Disconnect-NAK Id 7")  # ping and radclient both "succeed"
+    client = login("Admin")
+    response = client.post(reverse("radius:nas_test", args=[nas.pk]), {"next": "settings"}, follow=True)
+    assert response.redirect_chain[0][0] == reverse("core:settings") + "?tab=nas"
+    text = [str(m) for m in response.context["messages"]]
+    assert "core1 API: logged in as icpanel: R1, RouterOS 7.16" in text
+    assert any("RADIUS secret: matches" in m for m in text)
+    probe = run.call_args  # last call is the secret probe; the secret goes through a file, never argv
+    assert probe.args[0][-2:] == ["10.0.0.1:3799", "disconnect"] and SECRET not in " ".join(probe.args[0])
+    assert 'User-Name = "icpanel-secret-check"' in probe.kwargs["input"]
+    assert AuditLog.objects.get(action="nas.test").after == {"ping": True, "api": True, "radius": True}
+
+    run.return_value = completed("(0) No reply from server for ID 7", returncode=1)
+    monkeypatch.setattr(collector, "connect_api", mock.Mock(side_effect=OSError("timed out")))
+    text = [str(m) for m in client.post(reverse("radius:nas_test", args=[nas.pk]), follow=True).context["messages"]]
+    assert "core1 API: OSError: timed out" in text and any("RADIUS secret: no answer" in m for m in text)
+    assert login("Operator").post(reverse("radius:nas_test", args=[nas.pk])).status_code == 403
+
+
+@pytest.mark.django_db
+def test_nas_secret_change(login, run, nas):
+    client = login("Admin")
+    assert b"Generate new secret" in client.get(reverse("radius:nas_secret", args=[nas.pk])).content
+    response = client.post(reverse("radius:nas_secret", args=[nas.pk]))
+    nas.refresh_from_db()
+    assert nas.radius_secret != SECRET and len(nas.radius_secret) == 24
+    assert response.context["command"] == f'/radius set [find comment=icpanel] secret="{nas.radius_secret}"'
+    assert nas.radius_secret in response.content.decode()
+    assert response["Cache-Control"] == "no-store"
+    assert run.call_args.args[0] == ["sudo", "-n", "/usr/local/sbin/icpanel-nas-sync"]
+    log = AuditLog.objects.get(action="nas.secret_change")
+    assert nas.radius_secret not in str(log.before) + str(log.after)
+    assert login("Operator").post(reverse("radius:nas_secret", args=[nas.pk])).status_code == 403

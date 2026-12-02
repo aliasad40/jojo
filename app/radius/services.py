@@ -93,6 +93,24 @@ def _session_attrs(row):
     return attrs
 
 
+PROBE_USER = "icpanel-secret-check"  # never a real PPPoE user, so the probe disconnects nobody
+
+
+def secret_matches(nas):
+    """Probe the NAS's RADIUS secret with a Disconnect-Request for a session that does not exist.
+
+    True: the NAS answered (NAK, or ACK), so it accepted our secret. False: no answer (wrong secret, /radius incoming
+    off, or UDP 3799 blocked; RouterOS drops packets with a bad authenticator). None: radclient could not run.
+    """
+    attrs = [("User-Name", PROBE_USER), ("Acct-Session-Id", "icpanel-secret-check")]
+    try:
+        result = _run_radclient(f"{nas.ip}:{COA_PORT}", "disconnect", nas.radius_secret, attrs)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log.warning("secret probe to %s failed: %s", nas.ip, type(exc).__name__)
+        return None
+    return "Received Disconnect-" in result.stdout
+
+
 def disconnect_session(row, fallback_nas=None):
     """Disconnect one radacct session (Online Users)."""
     nas = _nas_for(row, fallback_nas)

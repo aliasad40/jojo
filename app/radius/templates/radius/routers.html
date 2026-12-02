@@ -1,33 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Routers{% endblock %}
+{% block title %}NAS{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <h1 class="page-title"><i class="bi bi-router" aria-hidden="true"></i> Routers</h1>
+    <h1 class="page-title"><i class="bi bi-router" aria-hidden="true"></i> NAS</h1>
     <p class="page-sub">MikroTik routers (NAS) that send PPPoE logins to this panel</p>
   </div>
-  <div class="page-actions"><a class="btn btn-primary" href="{% url 'radius:router_create' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New router</a></div>
+  <div class="page-actions"><a class="btn btn-primary" href="{% url 'radius:router_create' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> New NAS</a></div>
 </div>
-<div class="table-card">
-  <table class="table table-hover align-middle mb-0 table-mobile">
-    <thead><tr><th>Name</th><th>IP</th><th>RouterOS</th><th>Location</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
-    <tbody>
-    {% for nas in routers %}
-      <tr>
-        <td data-label="Name" class="fw-semibold">{{ nas.name }}</td>
-        <td data-label="IP" class="mono">{{ nas.ip }}</td>
-        <td data-label="RouterOS">v{{ nas.routeros_version }}</td>
-        <td data-label="Location">{{ nas.location|default:"-" }}</td>
-        <td data-label="Status">{% if nas.is_active %}<span class="badge-status status-active">Active</span>{% else %}<span class="badge-status status-disabled">Disabled</span>{% endif %}</td>
-        <td class="table-actions">
-          <a class="btn btn-light btn-sm" href="{% url 'radius:router_edit' nas.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit</a>
-          <a class="btn btn-light btn-sm" href="{% url 'radius:router_script' nas.pk %}"><i class="bi bi-download" aria-hidden="true"></i> MikroTik script</a>
-          {% if not nas.in_use %}<a class="btn btn-outline-danger btn-sm" href="{% url 'radius:router_delete' nas.pk %}"><i class="bi bi-trash" aria-hidden="true"></i> Delete</a>{% endif %}
-        </td>
-      </tr>
-    {% empty %}<tr><td colspan="7"><div class="empty-state"><i class="bi bi-router" aria-hidden="true"></i><p>No routers yet.</p><a class="btn btn-primary" href="{% url 'radius:router_create' %}">Add the first one</a></div></td></tr>{% endfor %}
-    </tbody>
-  </table>
-</div>
-<div class="alert alert-warning small"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> The script contains the RADIUS secret and API password. Apply it from a Safe Mode session after <code>/system backup save</code> and <code>/export</code>.</div>
+{% include "radius/_nas_table.html" %}
 {% endblock %}
