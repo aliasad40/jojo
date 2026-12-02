@@ -166,6 +166,24 @@
       </div>
     </div>
 
+    <div class="panel-card mt-3">
+      <div class="panel-card-head">Backups on this server
+        <form method="post" action="{% url 'core:backup_now' %}">{% csrf_token %}<button class="btn btn-primary btn-sm"><i class="bi bi-database-add" aria-hidden="true"></i> Backup now</button></form></div>
+      <div class="panel-card-body">
+        <p class="small text-body-secondary">Each file holds the whole database, settings (/etc/icpanel), the logo and the CNIC pictures,
+          compressed and encrypted. Opening one needs the backup key (icpanel-backup-key.txt), so keep that key safe and away from the
+          backups. A backup runs daily at 02:00 and the last 14 days are kept. The NAT logs (Annex-A) are not in these files: their
+          long-term copy is the monthly NAT archive and the off-site sync.</p>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+          <thead><tr><th>File</th><th>Made (PKT)</th><th class="text-end">Size</th><th><span class="visually-hidden">Download</span></th></tr></thead>
+          <tbody>{% for name, size, made in backup_files %}
+            <tr><td class="mono">{{ name }}</td><td>{{ made|date:"d M Y H:i" }}</td><td class="text-end mono">{{ size|filesizeformat }}</td>
+              <td class="text-end"><a class="btn btn-light btn-sm" href="{% url 'core:backup_download' name %}"><i class="bi bi-download" aria-hidden="true"></i> Download</a></td></tr>
+          {% empty %}<tr><td colspan="4" class="text-body-secondary">No backup yet. Use Backup now, or wait for 02:00.</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </div>
+    </div>
+
   {% elif tab == "system" %}
     {% if status_error %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Service status unavailable: {{ status_error }}</div>{% endif %}
     <div class="page-head mb-3">

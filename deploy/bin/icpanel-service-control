@@ -4,6 +4,7 @@
 #   icpanel-service-control status          one "<key>=<state>" line per key, then "reboot_scheduled=yes|no"
 #   icpanel-service-control reboot          reboot in 1 minute (shutdown -r +1)
 #   icpanel-service-control cancel-reboot   cancel a scheduled reboot (shutdown -c)
+#   icpanel-service-control backup          start icpanel-backup.service now (Settings > Backup)
 # The panel runs it as: sudo -n /usr/local/sbin/icpanel-service-control <args>. sudoers allows any arguments,
 # so this script is the validation: a key is looked up in UNITS and only the mapped unit name reaches
 # systemctl; there is no shell eval. Every call is logged to syslog (tag icpanel-service-control).
@@ -38,7 +39,7 @@ audit() {
 fail() { printf 'icpanel-service-control: %s\n' "$1" >&2; exit "${2:-1}"; }  # MESSAGE [EXIT_CODE]
 
 usage() {
-  printf 'Usage: icpanel-service-control restart <key> | status | reboot | cancel-reboot\nKeys: %s\n' \
+  printf 'Usage: icpanel-service-control restart <key> | status | reboot | cancel-reboot | backup\nKeys: %s\n' \
     "${KEYS[*]}" >&2
   exit 64
 }
@@ -82,6 +83,12 @@ main() {
       need_root
       shutdown -r +1 "icpanel: reboot requested from the web panel"
       printf 'reboot scheduled in 1 minute\n'
+      ;;
+    "backup 1")
+      need_root
+      # A backup can take minutes: start it and return; the Backup tab shows the new file when done.
+      systemctl start --no-block icpanel-backup.service
+      printf 'backup started\n'
       ;;
     "cancel-reboot 1")
       need_root

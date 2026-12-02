@@ -8,7 +8,9 @@ step_system() {
   fi
   # Code is root-owned and read-only for the panel user.
   install -d -m 0755 -o root -g root "${ICPANEL_HOME}" "${ICPANEL_HOME}/bin" "${DATA_DIR}" /var/log/icpanel
-  install -d -m 0750 -o root -g icpanel "${ICPANEL_ETC}" "${BACKUP_DIR}" "${INTEGRITY_DIR}"
+  install -d -m 0750 -o root -g icpanel "${ICPANEL_ETC}" "${INTEGRITY_DIR}"
+  # 0751: the panel (group) lists backups; nginx may open a file by name (X-Accel-Redirect downloads).
+  install -d -m 0751 -o root -g icpanel "${BACKUP_DIR}"
   install -d -m 0755 -o icpanel -g icpanel "${STATIC_DIR}" "${MEDIA_DIR}" "${MEDIA_DIR}/branding"
   install -d -m 0750 -o icpanel -g icpanel "${FLOW_DIR}" "${ARCHIVE_DIR}"
   # uninstall.sh --purge uses this as the start of the data an Archive Export must cover.

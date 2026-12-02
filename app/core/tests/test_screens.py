@@ -601,3 +601,34 @@ def test_allow_list_rejects_ipv6():
     form = OffsiteForm({"offsite_target": "", "admin_allow_list": "2001:db8::/32"},
                        instance=SiteSettings(), client_ip="2001:db8::1")
     assert not form.is_valid() and "IPv6 is not supported" in str(form.errors)
+
+
+@pytest.mark.django_db
+def test_backup_list_download_and_backup_now(admin_client, settings, tmp_path):
+    settings.ICPANEL_BACKUP_DIR = tmp_path
+    (tmp_path / "icpanel-20261201-0200.tar.age").write_bytes(b"old")
+    (tmp_path / "icpanel-20261202-0200.tar.age").write_bytes(b"encrypted-bytes")
+    (tmp_path / "notes.txt").write_text("not a backup")
+    os.utime(tmp_path / "icpanel-20261201-0200.tar.age", (1, 1))
+    body = admin_client.get(SETTINGS, {"tab": "backup"}).content.decode()
+    assert body.index("icpanel-20261202-0200") < body.index("icpanel-20261201-0200") and "notes.txt" not in body
+
+    url = reverse("core:backup_download", args=["icpanel-20261202-0200.tar.age"])
+    settings.DEBUG = True  # dev server: Django sends the file itself (pytest-django runs with DEBUG off)
+    resp = admin_client.get(url)
+    assert b"".join(resp.streaming_content) == b"encrypted-bytes" and "attachment" in resp["Content-Disposition"]
+    assert AuditLog.objects.get(action="backup.download").after == {"file": "icpanel-20261202-0200.tar.age"}
+    settings.DEBUG = False
+    resp = admin_client.get(url)  # production: nginx sends it
+    assert resp["X-Accel-Redirect"] == "/protected-backups/icpanel-20261202-0200.tar.age" and resp.content == b""
+    for bad in ("notes.txt", "icpanel-20261203-0200.tar.age", "..%2Fetc%2Fpasswd"):
+        assert admin_client.get(reverse("core:backup_download", args=[bad])).status_code == 404
+
+    operator = Client()
+    operator.force_login(make_user("op3", OPERATOR))
+    assert operator.get(url).status_code == 403
+    assert operator.post(reverse("core:backup_now")).status_code == 403
+    with mock.patch.object(core_views, "service_control", return_value=(True, "backup started")) as run:
+        resp = admin_client.post(reverse("core:backup_now"))
+    run.assert_called_once_with("backup")
+    assert resp.url.endswith("?tab=backup") and AuditLog.objects.filter(action="backup.start").exists()

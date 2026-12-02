@@ -28,6 +28,8 @@ main() {
   tar -cf - -C "${WORK}" icpanel.dump -C / etc/icpanel "${MEDIA_DIR#/}" \
     | age -R "${BACKUP_PUB}" > "${WORK}/backup.tar.age"
   mv -f "${WORK}/backup.tar.age" "${out}"
+  # Downloads (Settings > Backup) are sent by nginx (www-data) through X-Accel-Redirect; the files are encrypted.
+  find "${BACKUP_DIR}" -maxdepth 1 -type f -name 'icpanel-*.tar.age' -exec chown root:www-data {} + -exec chmod 0640 {} +
 
   find "${BACKUP_DIR}" -maxdepth 1 -type f -name 'icpanel-*.tar.age' -mtime +$((KEEP_DAYS - 1)) -delete
   log "Backup written: ${out} ($(du -h "${out}" | cut -f1))"

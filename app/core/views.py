@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from django.contrib.auth.models import Group
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import ProtectedError, Q
-from django.http import Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -169,6 +170,7 @@ def settings_view(request):
             not status["last_offsite"] or now - status["last_offsite"] > offsite_limit
         )
         ctx["backup"] = status
+        ctx["backup_files"] = backup_files()
     elif tab == "system":
         states, ctx["status_error"] = service_states()
         ctx["services"] = [(key, label, warning, states[key]) for key, (label, warning) in SERVICES.items()]
@@ -180,11 +182,11 @@ def settings_view(request):
 SYSTEM_TAB = "?tab=system"
 
 
-def _system_action(request, action, args, details, done):
+def _system_action(request, action, args, details, done, back=SYSTEM_TAB):
     ok, out = service_control(*args)
     audit(request, action, after={**details, "ok": ok, **({} if ok else {"error": out})})
     (messages.success if ok else messages.error)(request, done if ok else out)
-    return redirect(reverse("core:settings") + SYSTEM_TAB)
+    return redirect(reverse("core:settings") + back)
 
 
 @role_required(ADMIN)
@@ -205,6 +207,45 @@ def system_reboot(request):
         return redirect(reverse("core:settings") + SYSTEM_TAB)
     return _system_action(request, "system.reboot", ["reboot"], {},
                           "Server reboot scheduled in 1 minute. Use Cancel reboot to stop it.")
+
+
+# ---- Backups (Settings > Backup) ----------------------------------------------------------------------------------
+
+BACKUP_NAME = re.compile(r"\Aicpanel-\d{8}-\d{4}\.tar\.age\Z")  # what installer/backup.sh writes
+
+
+def backup_files():
+    """[(name, size, mtime)] newest first. Encrypted files from icpanel-backup (02:00 daily, kept 14 days)."""
+    files = []
+    try:
+        for entry in Path(settings.ICPANEL_BACKUP_DIR).iterdir():
+            if BACKUP_NAME.match(entry.name) and entry.is_file():
+                stat = entry.stat()
+                files.append((entry.name, stat.st_size, datetime.fromtimestamp(stat.st_mtime, tz=UTC)))
+    except OSError:
+        pass
+    return sorted(files, key=lambda f: f[2], reverse=True)
+
+
+@role_required(ADMIN)
+@require_POST
+def backup_now(request):
+    return _system_action(request, "backup.start", ["backup"], {},
+                          "Backup started. It appears in the list below in a minute or two (refresh the page).",
+                          back="?tab=backup")
+
+
+@role_required(ADMIN)
+def backup_download(request, name):
+    if not BACKUP_NAME.match(name) or name not in {f[0] for f in backup_files()}:
+        raise Http404
+    audit(request, "backup.download", after={"file": name})
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    if settings.DEBUG:  # dev server: no nginx in front
+        return FileResponse(open(Path(settings.ICPANEL_BACKUP_DIR) / name, "rb"), as_attachment=True, filename=name)
+    # nginx sends the file (location /protected-backups/, internal): no gunicorn timeout on multi-GB files.
+    return HttpResponse(headers={**headers, "X-Accel-Redirect": f"/protected-backups/{name}",
+                                 "Content-Type": "application/octet-stream"})
 
 
 @role_required(ADMIN)
