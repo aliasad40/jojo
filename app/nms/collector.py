@@ -6,6 +6,7 @@ import ssl
 import subprocess
 
 import librouteros
+from django.utils import timezone
 
 log = logging.getLogger(__name__)
 
@@ -76,8 +77,12 @@ def parse_ntp(row):
     return synced, (None if offset is None else parse_offset_ms(offset))
 
 
-def read_router(nas):
-    """Return DeviceMetric field values for one router. Never raises for network/API errors."""
+def read_router(nas, traffic=()):
+    """Return DeviceMetric field values for one router. Never raises for network/API errors.
+
+    `traffic` names interfaces whose byte counters are wanted: they come back as
+    data["counters"] = {name: (rx_bytes, tx_bytes)} with data["counters_at"] (absent when the API read failed).
+    """
     data = {"reachable": ping(nas.ip), "interfaces": {}}
     try:
         api = _connect(nas)
@@ -93,8 +98,14 @@ def read_router(nas):
             memory=round((total - free) * 100 / total) if total and free is not None else None,
             uptime_seconds=parse_uptime(res.get("uptime")),
         )
-        running = {i.get("name"): bool(i.get("running")) for i in api.path("interface")}
+        rows = list(api.path("interface"))
+        running = {i.get("name"): bool(i.get("running")) for i in rows}
         data["interfaces"] = {name: running.get(name, False) for name in nas.interface_list}
+        if traffic:
+            data["counters_at"] = timezone.now()
+            data["counters"] = {i["name"]: (int(i["rx-byte"]), int(i["tx-byte"])) for i in rows
+                                if i.get("name") in traffic and i.get("rx-byte") is not None
+                                and i.get("tx-byte") is not None}
         # shortcut: counts by iterating /ppp/active; switch to "print count-only" if a router has 5000+ sessions.
         data["ppp_active"] = sum(1 for _ in api.path("ppp", "active"))
         ntp = next(iter(api.path("system", "ntp", "client")), {})
@@ -107,3 +118,23 @@ def read_router(nas):
         except Exception:  # noqa: S110 - socket already gone
             pass
     return data
+
+
+def interface_names(nas):
+    """Static (non-dynamic) interface names from the router, or None when the API is not reachable."""
+    try:
+        api = _connect(nas)
+    except Exception as exc:  # connection refused, timeout, login failure, TLS error
+        log.info("nms: API connect to %s failed: %s", nas.name, type(exc).__name__)
+        return None
+    try:
+        # Dynamic entries (one per PPPoE session on a BRAS) are skipped: thousands, and renamed every login.
+        return sorted(i["name"] for i in api.path("interface") if i.get("name") and not i.get("dynamic"))
+    except Exception as exc:
+        log.info("nms: interface list from %s failed: %s", nas.name, type(exc).__name__)
+        return None
+    finally:
+        try:
+            api.close()
+        except Exception:  # noqa: S110 - socket already gone
+            pass

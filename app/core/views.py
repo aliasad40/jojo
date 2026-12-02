@@ -416,3 +416,19 @@ def set_theme(request):
 @login_required
 def about(request):
     return render(request, "core/about.html", {"version": ICPANEL_VERSION})
+
+
+@role_required(ADMIN)
+def staff(request):
+    """HR directory: every staff account with designation, contact, shift and who is on shift now."""
+    q = request.GET.get("q", "").strip()
+    rows = User.objects.select_related("staff").prefetch_related("groups").order_by("first_name", "username")
+    if request.GET.get("status") != "all":
+        rows = rows.filter(is_active=True)
+    if q:
+        rows = rows.filter(Q(username__icontains=q) | Q(first_name__icontains=q) | Q(staff__designation__icontains=q)
+                           | Q(staff__department__icontains=q) | Q(staff__mobile__icontains=q))
+    people = [(u, role_of(u), getattr(u, "staff", None)) for u in rows]
+    on_shift = sum(1 for _u, _r, hr in people if hr and hr.on_shift())
+    return render(request, "core/staff.html", {"people": people, "q": q, "on_shift": on_shift,
+                                               "status": request.GET.get("status", "")})

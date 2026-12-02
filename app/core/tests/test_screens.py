@@ -152,27 +152,57 @@ def test_offsite_target_rejected(admin_client, target):
 
 
 def notif_data(**extra):
-    data = {"smtp_port": 587, "smtp_tls": "on", "telegram_chat_id": "-100123"}
+    data = {"smtp_port": 587, "smtp_tls": "on"}
     data.update({f"rule_{k}": v for k, v in SiteSettings().alert_rules.items()})
     data.update(extra)
     return data
 
 
+WEBHOOK = "https://discord.com/api/webhooks/123/SECRET-tok"
+
+
 @pytest.mark.django_db
 def test_secrets_write_only_and_encrypted(admin_client):
-    data = notif_data(telegram_bot_token="123:SECRET", rule_high_cpu_percent=90)
+    data = notif_data(discord_webhook=WEBHOOK, rule_high_cpu_percent=90)
     r = admin_client.post(f"{SETTINGS}?tab=notifications", data)
     assert r.status_code == 302
     site = SiteSettings.load()
-    assert "SECRET" not in site.telegram_bot_token_enc and decrypt(site.telegram_bot_token_enc) == "123:SECRET"
+    assert "SECRET" not in site.discord_webhook_enc and decrypt(site.discord_webhook_enc) == WEBHOOK
     assert site.rule("high_cpu_percent") == 90
     page = admin_client.get(SETTINGS, {"tab": "notifications"}).content.decode()
-    assert "SECRET" not in page and "Telegram token: <strong>set" in page
+    assert "SECRET" not in page and "Discord webhook: <strong>set" in page
+    assert "Integrations &gt; Webhooks" in page and reverse("nms:discord_test") in page
     assert "SECRET" not in str(AuditLog.objects.get(action="settings.notifications").after)
-    admin_client.post(f"{SETTINGS}?tab=notifications", notif_data())  # empty field keeps the token
-    assert SiteSettings.load().telegram_bot_token == "123:SECRET"
-    admin_client.post(f"{SETTINGS}?tab=notifications", notif_data(clear_telegram_bot_token="on"))
-    assert SiteSettings.load().telegram_bot_token_enc == ""
+    admin_client.post(f"{SETTINGS}?tab=notifications", notif_data())  # empty field keeps the webhook
+    assert SiteSettings.load().discord_webhook == WEBHOOK
+    admin_client.post(f"{SETTINGS}?tab=notifications", notif_data(clear_discord_webhook="on"))
+    assert SiteSettings.load().discord_webhook_enc == ""
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", [
+    "https://canary.discord.com/api/webhooks/1/a_b-C",
+    "https://ptb.discordapp.com/api/webhooks/987654321/tok",
+])
+def test_discord_webhook_accepted(admin_client, url):
+    assert admin_client.post(f"{SETTINGS}?tab=notifications", notif_data(discord_webhook=url)).status_code == 302
+    assert SiteSettings.load().discord_webhook == url
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", [
+    "http://discord.com/api/webhooks/1/tok",
+    "https://evil.com/api/webhooks/1/tok",
+    "https://discord.com.evil.com/api/webhooks/1/tok",
+    "https://discord.com@evil.com/api/webhooks/1/tok",
+    "https://discord.com:8443/api/webhooks/1/tok",
+    "https://discord.com/api/webhooks/abc/tok",
+    "https://discord.com/api/webhooks/1/tok/extra",
+    "https://www.discord.com/api/webhooks/1/tok",
+])
+def test_discord_webhook_rejected(admin_client, url):
+    r = admin_client.post(f"{SETTINGS}?tab=notifications", notif_data(discord_webhook=url))
+    assert "discord_webhook" in r.context["form"].errors and SiteSettings.load().discord_webhook_enc == ""
 
 
 @pytest.mark.django_db
@@ -496,3 +526,20 @@ def test_about_page_has_credits_disclaimer_and_urdu(client):
     for text in ("ali.asad@kknetworks.com.pk", "free of cost", "offence under the laws of Pakistan",
                  "not developed, approved or endorsed", "2026–2027", 'lang="ur"', "اعلانِ دستبرداری"):
         assert text in html
+
+
+@pytest.mark.django_db
+def test_staff_directory(admin_client, client):
+    from django.contrib.auth.models import User as U
+
+    from core.models import StaffProfile
+
+    tech = U.objects.create_user("bilal", first_name="Bilal Tech", password="Long-enough-pass1")
+    StaffProfile.objects.create(user=tech, designation="Field technician", department="Operations",
+                                mobile="03001112222")
+    html = admin_client.get(reverse("core:staff")).content.decode()
+    assert "Bilal Tech" in html and "Field technician" in html and "Staff (HR)" in html
+    assert "Bilal" in admin_client.get(reverse("core:staff"), {"q": "technician"}).content.decode()
+    assert "Bilal" not in admin_client.get(reverse("core:staff"), {"q": "accounts"}).content.decode()
+    client.force_login(tech)  # no role: not an admin
+    assert client.get(reverse("core:staff")).status_code == 403

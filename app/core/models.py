@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from django.conf import settings
@@ -24,6 +25,10 @@ THEMES = [
 ]
 WEEKDAYS = [(0, "Monday"), (1, "Tuesday"), (2, "Wednesday"), (3, "Thursday"), (4, "Friday"), (5, "Saturday"),
             (6, "Sunday")]
+
+
+# Discord webhook URL as copied from Server Settings > Integrations > Webhooks (also blocks SSRF to other hosts).
+DISCORD_WEBHOOK_RE = re.compile(r"https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d{1,25}/[A-Za-z0-9_-]{1,100}")
 
 
 def default_alert_rules():
@@ -70,8 +75,7 @@ class SiteSettings(models.Model):
     late_fine_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     payment_instructions = models.TextField(blank=True)
 
-    telegram_bot_token_enc = models.TextField(blank=True)
-    telegram_chat_id = models.CharField(max_length=40, blank=True)
+    discord_webhook_enc = models.TextField(blank=True)
     smtp_host = models.CharField(max_length=120, blank=True)
     smtp_port = models.PositiveIntegerField(default=587)
     smtp_user = models.CharField(max_length=120, blank=True)
@@ -108,12 +112,12 @@ class SiteSettings(models.Model):
         return obj
 
     @property
-    def telegram_bot_token(self):
-        return decrypt(self.telegram_bot_token_enc)
+    def discord_webhook(self):
+        return decrypt(self.discord_webhook_enc)
 
-    @telegram_bot_token.setter
-    def telegram_bot_token(self, value):
-        self.telegram_bot_token_enc = encrypt(value)
+    @discord_webhook.setter
+    def discord_webhook(self, value):
+        self.discord_webhook_enc = encrypt(value)
 
     @property
     def smtp_password(self):

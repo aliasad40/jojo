@@ -11,6 +11,7 @@
     <a class="btn btn-light" href="{% url 'compliance:connection_logs' %}"><i class="bi bi-arrow-clockwise"></i> Latest</a>
   </div>
 </div>
+{% include "compliance/_retention_note.html" %}
 
 <form method="post" class="filter-bar filter-grid">{% csrf_token %}
   {% with c2="col-6 col-md-4 col-xl-2" c3="col-12 col-md-4 col-xl-3" %}

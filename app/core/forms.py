@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
 
 from compliance.models import PortAppMap
-from core.models import SiteSettings, StaffProfile, default_alert_rules
+from core.models import DISCORD_WEBHOOK_RE, SiteSettings, StaffProfile, default_alert_rules
 from core.roles import ALL_ROLES
 from customers.models import Area, City, Customer
 from customers.validators import validate_cnic, validate_mobile
@@ -111,12 +111,14 @@ class TaxBillingForm(BootstrapMixin, forms.ModelForm):
 class NotificationsForm(BootstrapMixin, forms.ModelForm):
     """Secrets are write-only: empty keeps the stored value, the checkbox removes it."""
 
-    SECRETS = ("telegram_bot_token", "smtp_password")
+    SECRETS = ("discord_webhook", "smtp_password")
 
-    telegram_bot_token = forms.CharField(
-        required=False, widget=forms.PasswordInput(render_value=False), help_text="Leave empty to keep the current one."
-    )
-    clear_telegram_bot_token = forms.BooleanField(required=False, label="Remove the Telegram token")
+    discord_webhook = forms.CharField(
+        label="Discord webhook URL", required=False, max_length=300, widget=forms.PasswordInput(render_value=False),
+        help_text="In Discord: Server Settings > Integrations > Webhooks > New Webhook > Copy Webhook URL. "
+        "Leave empty to keep the current one.",
+    )  # fmt: skip
+    clear_discord_webhook = forms.BooleanField(required=False, label="Remove the Discord webhook")
     smtp_password = forms.CharField(
         label="SMTP password", required=False, widget=forms.PasswordInput(render_value=False),
         help_text="Leave empty to keep the current one.",
@@ -126,7 +128,7 @@ class NotificationsForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = SiteSettings
         fields = [
-            "telegram_chat_id", "smtp_host", "smtp_port", "smtp_user", "smtp_from", "smtp_tls", "alert_email_to",
+            "smtp_host", "smtp_port", "smtp_user", "smtp_from", "smtp_tls", "alert_email_to",
             "backup_alerts",
         ]  # fmt: skip
         widgets = {"backup_alerts": forms.CheckboxInput(attrs={"role": "switch"})}
@@ -152,6 +154,12 @@ class NotificationsForm(BootstrapMixin, forms.ModelForm):
 
     def rule_fields(self):
         return [self[f"rule_{key}"] for key in default_alert_rules()]
+
+    def clean_discord_webhook(self):
+        value = self.cleaned_data["discord_webhook"].strip()
+        if value and not DISCORD_WEBHOOK_RE.fullmatch(value):
+            raise ValidationError("Paste the full https://discord.com/api/webhooks/<id>/<token> URL.")
+        return value
 
     def clean_smtp_port(self):
         port = self.cleaned_data["smtp_port"]

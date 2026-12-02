@@ -23,9 +23,9 @@
       <div class="panel-card-head">{{ tab_label }}</div>
       <div class="panel-card-body">
       {% if tab == "notifications" %}
-        <p class="small mb-3"><i class="bi bi-key" aria-hidden="true"></i> Telegram token: <strong>{{ site_obj.telegram_bot_token_enc|yesno:"set,not set" }}</strong>
+        <p class="small mb-3"><i class="bi bi-key" aria-hidden="true"></i> Discord webhook: <strong>{{ site_obj.discord_webhook_enc|yesno:"set,not set" }}</strong>
           · SMTP password: <strong>{{ site_obj.smtp_password_enc|yesno:"set,not set" }}</strong></p>
-        <div class="form-section-title">Telegram and email</div>
+        <div class="form-section-title">Discord and email</div>
         {% include "core/_fields.html" with fields=form.main_fields %}
         <div class="form-section-title">Backup alerts</div>
         {% include "core/_fields.html" with fields=form.backup_fields %}
@@ -51,8 +51,8 @@
         </div>
       </div>
     </form>
-    {% if tab == "notifications" %}{% url 'nms:telegram_test' as tg_url %}{% if tg_url %}
-    <form method="post" action="{{ tg_url }}">{% csrf_token %}
+    {% if tab == "notifications" %}{% url 'nms:discord_test' as test_url %}{% if test_url %}
+    <form method="post" action="{{ test_url }}">{% csrf_token %}
       <button class="btn btn-light btn-sm"><i class="bi bi-send" aria-hidden="true"></i> Send test message</button>
     </form>{% endif %}{% endif %}
 

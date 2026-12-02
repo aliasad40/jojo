@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Staff (HR){% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-people-fill" aria-hidden="true"></i> Staff (HR)</h1>
+    <p class="page-sub">{{ people|length }} staff · {{ on_shift }} on shift now</p>
+  </div>
+  <div class="page-actions"><a class="btn btn-primary" href="{% url 'core:user_new' %}"><i class="bi bi-person-plus" aria-hidden="true"></i> New staff</a></div>
+</div>
+
+<form method="get" class="filter-bar" role="search">
+  <div><label class="form-label" for="q">Search</label>
+    <input class="form-control" id="q" name="q" value="{{ q }}" placeholder="Name, designation, department or mobile"></div>
+  <div><label class="form-label" for="status">Show</label>
+    <select class="form-select" id="status" name="status">
+      <option value="">Active staff</option><option value="all"{% if status == 'all' %} selected{% endif %}>All, incl. inactive</option>
+    </select></div>
+  <div class="filter-actions"><button class="btn btn-outline-primary"><i class="bi bi-search" aria-hidden="true"></i> Search</button></div>
+</form>
+
+{% if people %}
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Name</th><th>Designation</th><th>Department</th><th>Mobile</th><th>Panel role</th><th>Shift</th><th>Joined</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>{% for u, role, hr in people %}
+    <tr>
+      <td data-label="Name"><div class="fw-semibold">{{ u.first_name|default:u.username }}</div><div class="small text-body-secondary">{{ u.username }}{% if not u.is_active %} · inactive{% endif %}</div></td>
+      <td data-label="Designation">{{ hr.designation|default:"-" }}</td>
+      <td data-label="Department">{{ hr.department|default:"-" }}</td>
+      <td data-label="Mobile">{{ hr.mobile|default:"-" }}</td>
+      <td data-label="Panel role">{{ role|default:"-" }}</td>
+      <td data-label="Shift" class="text-nowrap">{% if hr.shift_start %}{{ hr.shift_start|time:"H:i" }}–{{ hr.shift_end|time:"H:i" }}
+        {% if hr.on_shift %}<span class="badge-status status-active">On shift</span>{% else %}<span class="badge-status status-disabled">Off</span>{% endif %}
+        {% if hr.weekly_off is not None %}<div class="small text-body-secondary">Weekly off: {{ hr.get_weekly_off_display }}</div>{% endif %}{% else %}<span class="text-body-secondary">Not set</span>{% endif %}</td>
+      <td data-label="Joined">{{ hr.joining_date|date:"d-m-Y"|default:"-" }}</td>
+      <td class="table-actions"><a class="btn btn-sm btn-light" href="{% url 'core:user_edit' u.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Edit HR record</a></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty-state"><i class="bi bi-people" aria-hidden="true"></i><p>No staff found.</p><a class="btn btn-primary" href="{% url 'core:user_new' %}">Add staff</a></div>
+{% endif %}
+{% endblock %}

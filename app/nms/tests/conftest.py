@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from django.contrib.auth.models import Group, User
@@ -19,6 +20,13 @@ def _base_template(settings):
             reverse(name)
     except NoReverseMatch:
         settings.TEMPLATES = [{**settings.TEMPLATES[0], "DIRS": [Path(__file__).parent / "templates"]}]
+
+
+@pytest.fixture(autouse=True)
+def _no_live_router_api():
+    """The router page lists interfaces live over the API; tests never reach a real router."""
+    with mock.patch("nms.collector.interface_names", return_value=None) as names:
+        yield names
 
 
 @pytest.fixture

@@ -78,6 +78,6 @@ Rules:
 
 ## Branding
 
-After login the sidebar (and phone top bar) shows only the company logo; without a logo it shows a rounded badge with `short_code` (up to 3 letters), labelled with the company name for screen readers. The login and locked pages show logo + company name.
+The company logo and name appear only on the login (front) page and on documents such as invoices. Inside the panel there is no logo or company name: the sidebar starts with the menu.
 
 Pages may add to `<head>` with `{% block extra_head %}`. Right-to-left content (e.g. Urdu) goes in an element with `dir="rtl"`; list padding and icon gaps mirror automatically.

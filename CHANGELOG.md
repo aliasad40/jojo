@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 - M0: repository skeleton, design v2, installer preflight, Phase 0 lab kit, CI (shellcheck, line endings).
 - RouterOS v6 and v7 per router (script syntax and Annex-A source follow the version).
 - Django apps: customers, RADIUS sync/CoA/session hygiene, 30-day billing with tax engine and PDF invoices,
-  Annex-A (IPFIX and syslog srcnat) and Annex-B, integrity manifest, archive, retention, NMS with Telegram
+  Annex-A (IPFIX and syslog srcnat) and Annex-B, integrity manifest, archive, retention, NMS with Discord
   alerts, helpdesk, settings, users, audit log.
 - UI: dark sidebar with icons, one page layout across all screens, phone card view, login page with company
   logo and optional background picture; Bootstrap Icons vendored; hashed static file names after updates.
@@ -23,3 +23,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 - Dashboard: customer tickets card and finance tiles. Backup alerts are off by default (Settings switch).
 - Full installer (`install.sh`, `--config`), deploy templates, ops scripts (update, backup, restore,
   healthcheck, uninstall, offsite), CI (shellcheck, ruff, pytest on PostgreSQL, install test, release).
+- Alerts go to a Discord webhook instead of Telegram (upgrading drops the old Telegram settings; paste a webhook in Settings > Notifications).
+- NMS: Cacti-style interface traffic graphs (5-minute, 30-minute, 2-hour and 1-day averages and maxima, kept up to 400 days).
+- Staff (HR) directory; log pages state the 1-year retention required by PTA; company logo and name only on the login page.

@@ -18,6 +18,23 @@
 </div>
 {% endfor %}
 
+<h2 class="h6 mt-4">Interface traffic</h2>
+<p class="small text-body-secondary">{% if interfaces_live %}Interfaces read from the router now.{% else %}Router not reachable: showing monitored and graphed interfaces.{% endif %}</p>
+<div class="table-card mb-4">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Interface</th><th>Graph</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>{% for name, graph in interfaces %}
+    <tr><td data-label="Interface" class="mono">{{ name }}</td>
+      <td data-label="Graph">{% if graph %}<a href="{% url 'nms:traffic' graph.pk %}"><i class="bi bi-graph-up" aria-hidden="true"></i> View graphs</a>{% else %}<span class="text-body-secondary">Not graphed</span>{% endif %}</td>
+      <td class="table-actions">{% if graph %}{% if is_admin %}
+        <form method="post" action="{% url 'nms:traffic_remove' graph.pk %}" onsubmit="return confirm('Remove the graph for {{ name|escapejs }} and delete its traffic history?')">{% csrf_token %}<button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash" aria-hidden="true"></i> Remove graph</button></form>{% endif %}
+      {% else %}
+        <form method="post" action="{% url 'nms:traffic_add' nas.pk %}">{% csrf_token %}<input type="hidden" name="interface" value="{{ name }}"><button class="btn btn-light btn-sm"><i class="bi bi-plus-lg" aria-hidden="true"></i> Graph this interface</button></form>
+      {% endif %}</td></tr>
+    {% empty %}<tr><td colspan="3"><div class="empty-state"><i class="bi bi-ethernet" aria-hidden="true"></i><p>No interfaces known. Add monitored interfaces on the router, or wait until it is reachable.</p></div></td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+
 <h2 class="h6 mt-4">Alerts</h2>
 {% include "nms/_alert_table.html" with alerts=alerts %}
 <a href="{% url 'nms:status' %}" class="btn btn-outline-secondary btn-sm">Back to NMS</a>

@@ -1,3 +1,4 @@
+import json
 import urllib.error
 from datetime import timedelta
 from io import StringIO
@@ -8,7 +9,7 @@ from django.core.management import CommandError, call_command
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import AuditLog
+from core.models import AuditLog, SiteSettings
 from core.roles import ADMIN, COMPLIANCE, OPERATOR
 from nms import notify
 from nms.alerts import open_alert, resolve_alert
@@ -19,69 +20,99 @@ from nms.tests.conftest import make_user
 pytestmark = pytest.mark.django_db
 
 
+WEBHOOK = "https://discord.com/api/webhooks/123/SECRET"
+
+
 @pytest.fixture
-def telegram(site):
-    site.telegram_bot_token = "123:SECRET"
-    site.telegram_chat_id = "-100"
+def discord(site):
+    site.discord_webhook = WEBHOOK
+    site.company_name = "Fibre Co"
     site.save()
-    resp = mock.MagicMock(status=200)
+    resp = mock.MagicMock(status=204)
     resp.__enter__.return_value = resp
     with mock.patch.object(notify.urllib.request, "urlopen", return_value=resp) as urlopen:
         yield urlopen
 
 
-def sent_texts(urlopen):
-    return [c.args[0].data.decode() for c in urlopen.call_args_list]
+def payloads(urlopen):
+    return [json.loads(c.args[0].data) for c in urlopen.call_args_list]
 
 
 # ---- notifications ----
 
 
-def test_open_recovery_and_reminder(telegram):
+def test_open_recovery_and_reminder(discord):
     alert, _ = open_alert("router_down", "critical", "NAS-1 Router down since 14:05 PKT")
     notify.send_pending()
-    assert "%5BCRITICAL%5D+NAS-1+Router+down" in sent_texts(telegram)[0]
-    assert "bot123:SECRET" in telegram.call_args.args[0].full_url
+    req = discord.call_args.args[0]
+    assert req.full_url == WEBHOOK and req.get_method() == "POST" and discord.call_args.kwargs["timeout"] == 10
+    assert req.get_header("Content-type") == "application/json"
+    body = payloads(discord)[0]
+    embed = body["embeds"][0]
+    assert body["username"] == "Fibre Co NMS" and embed["title"] == "Critical alert"
+    assert embed["color"] == 0xDC2626 and "[CRITICAL] NAS-1 Router down" in embed["description"]
+    assert "T" in embed["timestamp"]
     notify.send_pending()
-    assert telegram.call_count == 1  # nothing new due
+    assert discord.call_count == 1  # nothing new due
 
     later = timezone.now() + timedelta(minutes=61)
     notify.send_pending(now=later)
-    assert telegram.call_count == 2 and "REMINDER" in sent_texts(telegram)[1]
+    assert discord.call_count == 2 and "REMINDER" in payloads(discord)[1]["embeds"][0]["description"]
     notify.send_pending(now=later + timedelta(minutes=5))
-    assert telegram.call_count == 2  # next reminder only after another 60 min
+    assert discord.call_count == 2  # next reminder only after another 60 min
 
     resolve_alert("router_down")
     notify.send_pending()
-    assert "RESOLVED" in sent_texts(telegram)[2]
+    recovery = payloads(discord)[2]["embeds"][0]
+    assert "RESOLVED" in recovery["description"] and recovery["color"] == 0x16A34A
     alert.refresh_from_db()
     assert alert.resolve_notified_at is not None
 
 
-def test_failed_send_is_retried(telegram):
-    telegram.side_effect = urllib.error.URLError("no route")
+@pytest.mark.parametrize("severity, color", [("critical", 0xDC2626), ("warning", 0xD97706),
+                                             ("recovery", 0x16A34A), ("info", 0x2563EB)])
+def test_discord_colours(discord, site, severity, color):
+    assert notify.send_discord(SiteSettings.load(), "t", "m", severity)
+    assert payloads(discord)[0]["embeds"][0]["color"] == color
+
+
+def test_discord_non_2xx_and_http_error_fail(discord, caplog):
+    discord.return_value.status = 500
+    assert not notify.send_discord(SiteSettings.load(), "t", "m")
+    discord.side_effect = urllib.error.HTTPError(WEBHOOK, 404, "Not Found", {}, None)
+    assert not notify.send_discord(SiteSettings.load(), "t", "m")
+    assert "SECRET" not in caplog.text and "HTTP 404" in caplog.text
+
+
+def test_discord_refuses_non_discord_url(discord, site):
+    site.discord_webhook = "https://evil.example/api/webhooks/1/x"  # e.g. set directly in the database
+    assert not notify.send_discord(site, "t", "m") and discord.call_count == 0
+
+
+def test_failed_send_is_retried(discord):
+    discord.side_effect = urllib.error.URLError("no route")
     open_alert("disk", "warning", "Disk /var 85% full")
     notify.send_pending()
     assert Alert.objects.get().notified_at is None
-    telegram.side_effect = None
+    discord.side_effect = None
     notify.send_pending()
     assert Alert.objects.get().notified_at is not None
 
 
-def test_acknowledged_alert_gets_no_reminder(telegram):
+def test_acknowledged_alert_gets_no_reminder(discord):
     alert, _ = open_alert("disk", "warning", "Disk full")
     notify.send_pending()
     Alert.objects.filter(pk=alert.pk).update(acknowledged_at=timezone.now())
     notify.send_pending(now=timezone.now() + timedelta(hours=3))
-    assert telegram.call_count == 1
+    assert discord.call_count == 1
 
 
-def test_reboot_event_has_no_recovery_message(telegram):
+def test_reboot_event_has_no_recovery_message(discord):
     open_alert("router_rebooted", "warning", "NAS-1 Router rebooted")
     notify.send_pending()
     resolve_alert("router_rebooted")
     notify.send_pending()
-    assert telegram.call_count == 1 and Alert.objects.get().resolve_notified_at is not None
+    assert discord.call_count == 1 and Alert.objects.get().resolve_notified_at is not None
 
 
 def test_no_channel_configured_marks_handled(site):
@@ -109,7 +140,7 @@ def test_poller_survives_one_router_raising(nas, site):
 
     other = Nas.objects.create(name="NAS-2", ip="10.0.0.2", radius_secret="s")
 
-    def read(router):
+    def read(router, traffic=()):
         if router.pk == nas.pk:
             raise OSError("boom")
         return {"reachable": True, "uptime_seconds": 100, "cpu": 5, "interfaces": {}}
@@ -186,7 +217,7 @@ def test_nms_role_access(client, nas):
     html = client.get(reverse("nms:status")).content.decode()
     assert "NAS-1" in html and "1d 1h 1m" in html
     assert client.get(reverse("nms:router", args=[nas.pk])).status_code == 200
-    assert client.post(reverse("nms:telegram_test")).status_code == 403
+    assert client.post(reverse("nms:discord_test")).status_code == 403
 
 
 def test_acknowledge_is_audited(client, nas):
@@ -199,11 +230,11 @@ def test_acknowledge_is_audited(client, nas):
     assert AuditLog.objects.filter(action="alert.acknowledge", object_id=str(alert.pk)).exists()
 
 
-def test_telegram_test_view(client, telegram):
+def test_discord_test_view(client, discord):
     client.force_login(make_user("boss", ADMIN))
-    resp = client.post(reverse("nms:telegram_test"), HTTP_REFERER="https://evil.example/x")
+    resp = client.post(reverse("nms:discord_test"), HTTP_REFERER="https://evil.example/x")
     assert resp.status_code == 302 and resp.url == reverse("nms:status")
-    assert telegram.call_count == 1 and AuditLog.objects.filter(action="telegram.test").exists()
+    assert discord.call_count == 1 and AuditLog.objects.filter(action="discord.test").exists()
 
 
 def test_router_detail_sparkline(client, nas):

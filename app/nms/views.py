@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -16,8 +17,9 @@ from core.models import SiteSettings
 from core.roles import ADMIN, OPERATOR, role_required
 from customers.models import Customer, Service
 from helpdesk.models import Ticket
-from nms.models import Alert, DeviceMetric
-from nms.notify import send_telegram
+from nms import collector, traffic
+from nms.models import Alert, DeviceMetric, TrafficGraph
+from nms.notify import send_discord
 from radius.models import Nas, RadAcct
 
 UNPAID = ["unpaid", "partial"]
@@ -108,23 +110,63 @@ def router_detail(request, pk):
                 .values_list("cpu", "memory", "ppp_active"))
     rows = rows[:: max(len(rows) // 300, 1)]  # about 300 points per graph
     graphs = [(label, sparkline([r[i] for r in rows])) for i, label in enumerate(["CPU %", "Memory %", "PPP active"])]
+    latest = nas.metrics.first()
+    graphed = {g.interface: g for g in nas.traffic_graphs.all()}
+    # Live list only when the last poll reached the router, so a dead router does not stall the page on the API timeout.
+    live = collector.interface_names(nas) if latest and latest.reachable else None
+    names = set(live if live is not None else nas.interface_list) | set(graphed)
     return render(request, "nms/router_detail.html", {
         "nas": nas,
-        "latest": nas.metrics.first(),
+        "latest": latest,
         "graphs": graphs,
         "alerts": nas.alerts.all()[:20],
+        "interfaces": [(name, graphed.get(name)) for name in sorted(names)],
+        "interfaces_live": live is not None,
     })
 
 
 @require_POST
+@role_required(OPERATOR)
+def traffic_add(request, pk):
+    nas = get_object_or_404(Nas, pk=pk)
+    name = request.POST.get("interface", "").strip()
+    if not name or len(name) > 64 or not name.isprintable():
+        messages.error(request, "Pick an interface to graph.")
+        return redirect("nms:router", pk=nas.pk)
+    graph, created = TrafficGraph.objects.get_or_create(nas=nas, interface=name)
+    if created:
+        audit(request, "traffic.graph_add", obj=graph, after={"nas": nas.name, "interface": name})
+        messages.success(request, f"Graphing {name}. The first point appears after two polls (about 2 minutes).")
+    return redirect("nms:traffic", pk=graph.pk)
+
+
+@require_POST
 @role_required(ADMIN)
-def telegram_test(request):
+def traffic_remove(request, pk):
+    graph = get_object_or_404(TrafficGraph.objects.select_related("nas"), pk=pk)
+    nas_pk, before = graph.nas_id, {"nas": graph.nas.name, "interface": graph.interface}
+    with transaction.atomic():
+        audit(request, "traffic.graph_remove", obj=graph, before=before)
+        graph.delete()  # its TrafficPoint rows cascade
+    messages.success(request, f"Graph for {before['interface']} removed.")
+    return redirect("nms:router", pk=nas_pk)
+
+
+@role_required(OPERATOR)
+def traffic_view(request, pk):
+    graph = get_object_or_404(TrafficGraph.objects.select_related("nas"), pk=pk)
+    return render(request, "nms/traffic.html", {"graph": graph, "charts": traffic.graphs_for(graph)})
+
+
+@require_POST
+@role_required(ADMIN)
+def discord_test(request):
     site = SiteSettings.load()
-    if send_telegram(site, f"Test message from {site.company_name} panel"):
-        messages.success(request, "Telegram test message sent.")
+    if send_discord(site, "Test message", f"Test message from {site.company_name} panel", "info"):
+        messages.success(request, "Discord test message sent.")
     else:
-        messages.error(request, "Telegram test failed. Check the bot token, chat ID and server internet access.")
-    audit(request, "telegram.test")
+        messages.error(request, "Discord test failed. Check the webhook URL and the server's internet access.")
+    audit(request, "discord.test")
     back = request.META.get("HTTP_REFERER", "")
     if url_has_allowed_host_and_scheme(back, {request.get_host()}, require_https=request.is_secure()):
         return redirect(back)

@@ -105,7 +105,7 @@ The app is the single source of truth: FreeRADIUS reads `radcheck` and `radreply
 
 | Table | Key fields | Notes |
 | --- | --- | --- |
-| settings | company\_name, short\_code, logo, ntn, strn, prov\_tax\_authority (PRA, SRB, KPRA, BRA, ICT), prov\_tax\_reg\_no, address, phone, email, invoice\_prefix, prices\_include\_tax, grace\_days, invoice\_days\_before\_expiry, late\_fine\_amount, payment\_instructions, telegram\_bot\_token, telegram\_chat\_id, smtp settings, offsite\_target, admin\_allow\_list | One row. Edited only by Admin. Telegram token and SMTP password encrypted like router API passwords. |
+| settings | company\_name, short\_code, logo, ntn, strn, prov\_tax\_authority (PRA, SRB, KPRA, BRA, ICT), prov\_tax\_reg\_no, address, phone, email, invoice\_prefix, prices\_include\_tax, grace\_days, invoice\_days\_before\_expiry, late\_fine\_amount, payment\_instructions, Discord\_bot\_token, telegram\_chat\_id, smtp settings, offsite\_target, admin\_allow\_list | One row. Edited only by Admin. Discord webhook and SMTP password encrypted like router API passwords. |
 | counter | name, value | Gapless numbers: invoice per year, customer per city, ticket. Incremented with `SELECT … FOR UPDATE` in the same transaction that uses the number. |
 | city | code (e.g. FSD), name | Code is used in Customer ID and username. |
 | area | city, name | e.g. Kohinoor City, Madina Town. |
@@ -366,7 +366,7 @@ Both versions use the same RADIUS attributes, CoA/Disconnect and read-only API (
 
 ## NMS and alerts
 
-The NMS poller checks each MikroTik every 60 seconds over ICMP and the read-only RouterOS API, and the server checks its own services. Alerts appear on the dashboard and go to Telegram, with a recovery message when they clear.
+The NMS poller checks each MikroTik every 60 seconds over ICMP and the read-only RouterOS API, and the server checks its own services. Alerts appear on the dashboard and go to Discord, with a recovery message when they clear.
 
 **Collected per router:** reachable (ping + API), CPU %, memory %, uptime, running state of each monitored interface, active PPPoE count, NTP client sync state and offset. Kept 7 days for small graphs on the router page.
 
@@ -392,7 +392,7 @@ The NMS poller checks each MikroTik every 60 seconds over ICMP and the read-only
 
 **Notifications**
 
-- Telegram bot token and chat ID in Settings, with a "Send test message" button. Email over SMTP is optional.
+- Discord webhook URL in Settings (encrypted), with a "Send test message" button. Email over SMTP is optional.
 - One message when an alert opens and one when it resolves, e.g. `[CRITICAL] NAS-1 Router down since 14:05 PKT`. A reminder every 60 minutes while it stays open (setting).
 - Alerts can be acknowledged on the NMS screen. Acknowledging stops reminders but keeps the alert open until it clears.
 
@@ -465,7 +465,7 @@ The panel holds CNICs, addresses and connection history, so access is narrow and
 - HTTPS only; HTTP redirects. HSTS when Let's Encrypt is used.
 - Optional admin allow-list for 22 and 443. Recommended when staff work from fixed IPs.
 - Passwords at least 10 characters. Five failed logins from one IP for one username lock that pair for 15 minutes (so an attacker cannot lock out the admin from elsewhere). Sessions end after 30 minutes idle.
-- Secrets live in `/etc/icpanel/icpanel.env` (mode 600). Router API passwords, the Telegram token and the SMTP password are encrypted in the database with a key from that file.
+- Secrets live in `/etc/icpanel/icpanel.env` (mode 600). Router API passwords, the Discord token and the SMTP password are encrypted in the database with a key from that file.
 - PPPoE passwords are visible to Admin only.
 - Router ↔ server traffic (RADIUS, syslog, IPFIX, NTP, API, CoA) stays on the local LAN and is not encrypted; RADIUS relies on its shared secret, and the API can use 8729 (TLS). These ports must never be routed over the Internet: if a router is ever moved to another site, add a tunnel first. The RouterOS API user is read-only and the router accepts API connections only from the server IP.
 - PostgreSQL listens on localhost only. RADIUS, syslog, flow and NTP ports accept router IPs only.
@@ -512,8 +512,8 @@ Eight phases (Phase 0 to Phase 7), each ending with a clean install on a fresh U
   - Gate: the five default packages produce exactly the totals in the Billing table; expiry blocks login and payment restores it end to end; paying the activation invoice leaves `expires_at` unchanged.
 - **Phase 4: Compliance logs.** nfcapd, rsyslog, Connection Logs (Annex-A), Customer Register (Annex-B), Session History, Router Logs, integrity manifest, Archive Export, off-site sync.
   - Gate: browse from a test PPPoE client, then find that connection by public IP, port and minute; the Annex-A row is complete and in column order; the manifest chain verifies; an archive restores on another machine and answers the same query offline.
-- **Phase 5: NMS and alerts.** Poller, alert rules, Telegram, router page graphs, job-failure hook.
-  - Gate: unplugging the router uplink sends a Telegram alert within 4 minutes and a recovery message after reconnecting; a deliberately failed job raises "Job failed".
+- **Phase 5: NMS and alerts.** Poller, alert rules, Discord, router page graphs, job-failure hook.
+  - Gate: unplugging the router uplink sends a Discord alert within 4 minutes and a recovery message after reconnecting; a deliberately failed job raises "Job failed".
 - **Phase 6: Helpdesk.** Tickets, timeline, category report.
   - Gate: create, assign, resolve and auto-close a ticket; the report shows the right counts and average resolution time.
 - **Phase 7: Hardening and handover.** Audit log trigger, login lockout, encrypted backup and restore, update, uninstall and healthcheck scripts.
@@ -533,7 +533,7 @@ The design works with these defaults; changing any of them is a setting or a sma
 | What an expired user sees | Login rejected. No captive redirect page. |
 | Router ↔ server link | Same site, same LAN, direct static IPs, no tunnel. |
 | Off-site copy | Optional rsync over SSH; dashboard warns until set. |
-| Alert channel | Telegram + dashboard. Email optional. |
+| Alert channel | Discord + dashboard. Email optional. |
 | Address shown in Annex-A | The address on record at the time of the connection. |
 | Tax rates | From the agreed table (PRA 19.5%, 16%; FBR 18%; s.236 15%). To be confirmed by a tax consultant; other provinces and ICT set their own. |
 | Invoice number year | Calendar year. Switch to fiscal year (July–June) if the tax consultant asks. |

@@ -15,6 +15,7 @@ urlpatterns = [
     path("settings/<str:kind>/new/", views.crud_edit, name="crud_new"),
     path("settings/<str:kind>/<int:pk>/", views.crud_edit, name="crud_edit"),
     path("settings/<str:kind>/<int:pk>/delete/", views.crud_delete, name="crud_delete"),
+    path("staff/", views.staff, name="staff"),
     path("users/", views.users, name="users"),
     path("users/new/", views.user_new, name="user_new"),
     path("users/<int:pk>/", views.user_edit, name="user_edit"),

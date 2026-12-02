@@ -753,3 +753,9 @@ def test_router_sources_shown(admin_client, ch):
     for url in (reverse("compliance:home"), reverse("compliance:connection_logs")):
         body = admin_client.get(url).content.decode()
         assert "core-a" in body and "Log server</span>" in body and "IPFIX flows" in body
+
+
+@pytest.mark.django_db
+def test_log_pages_show_one_year_retention_note(admin_client):
+    for name in ("compliance:home", "compliance:router_logs", "compliance:sessions"):
+        assert "Logs are kept for at least 1 year" in admin_client.get(reverse(name)).content.decode()

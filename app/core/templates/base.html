@@ -15,11 +15,9 @@
 <a class="visually-hidden-focusable skip-link" href="#main">Skip to content</a>
 <div class="app-shell">
   <aside id="sidebar" class="app-sidebar offcanvas-lg offcanvas-start" data-bs-theme="{% if theme == 'plum' %}light{% else %}dark{% endif %}" tabindex="-1" aria-label="Main menu">
-    <div class="d-flex align-items-center">
-      <a class="sidebar-brand flex-grow-1" href="{% url 'nms:dashboard' %}">
-        {% if site_settings.logo %}<img class="brand-logo" src="{{ site_settings.logo.url }}" alt="{{ site_settings.company_name }}">{% else %}<span class="brand-initials" role="img" aria-label="{{ site_settings.company_name }}">{{ site_settings.short_code|default:site_settings.company_name|slice:":3" }}</span>{% endif %}
-      </a>
-      <button type="button" class="btn-close d-lg-none me-3" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close menu"></button>
+    {# Company logo and name appear only on the login page; inside the panel the menu starts at once. #}
+    <div class="d-flex justify-content-end d-lg-none pt-2">
+      <button type="button" class="btn-close me-3" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close menu"></button>
     </div>
     <nav class="sidebar-nav" aria-label="Main">
       {% with ns=request.resolver_match.namespace url=request.resolver_match.url_name %}
@@ -42,7 +40,8 @@
 
       {% if is_admin %}<div class="nav-group">Admin</div>
       {% if u_packages %}<a class="nav-link {% if url == 'packages' %}active{% endif %}" href="{{ u_packages }}"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Packages</span></a>{% endif %}
-      <a class="nav-link {% if ns == 'core' and url != 'users' and url != 'audit' and url != 'about' or ns == 'radius' and url != 'online' %}active{% endif %}" href="{% url 'core:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span></a>
+      <a class="nav-link {% if ns == 'core' and url != 'users' and url != 'audit' and url != 'about' and url != 'staff' or ns == 'radius' and url != 'online' %}active{% endif %}" href="{% url 'core:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span></a>
+      {% url 'core:staff' as u_staff %}{% if u_staff %}<a class="nav-link {% if url == 'staff' %}active{% endif %}" href="{{ u_staff }}"><i class="bi bi-people-fill" aria-hidden="true"></i><span>Staff (HR)</span></a>{% endif %}
       <a class="nav-link {% if url == 'users' %}active{% endif %}" href="{% url 'core:users' %}"><i class="bi bi-person-badge" aria-hidden="true"></i><span>Users</span></a>
       <a class="nav-link {% if url == 'audit' %}active{% endif %}" href="{% url 'core:audit' %}"><i class="bi bi-journal-text" aria-hidden="true"></i><span>Audit Log</span></a>
       {% endif %}
@@ -57,9 +56,6 @@
     <header class="app-topbar">
       <button class="btn btn-light d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar"
               aria-controls="sidebar" aria-label="Open menu"><i class="bi bi-list" aria-hidden="true"></i></button>
-      <a class="topbar-brand d-lg-none" href="{% url 'nms:dashboard' %}">
-        {% if site_settings.logo %}<img src="{{ site_settings.logo.url }}" alt="{{ site_settings.company_name }}">{% else %}<span class="brand-initials" role="img" aria-label="{{ site_settings.company_name }}">{{ site_settings.short_code|default:site_settings.company_name|slice:":3" }}</span>{% endif %}
-      </a>
       <div class="dropdown user-menu ms-auto">
         <button class="btn btn-light d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
           <span class="avatar" aria-hidden="true">{{ user.get_username|slice:":1" }}</span>

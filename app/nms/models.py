@@ -26,7 +26,7 @@ class DeviceMetric(models.Model):
 
 
 class Alert(models.Model):
-    """One open alert per (kind, nas). The NMS poller sends Telegram/email for rows not yet notified."""
+    """One open alert per (kind, nas). The NMS poller sends Discord/email for rows not yet notified."""
 
     WARNING = "warning"
     CRITICAL = "critical"
@@ -55,3 +55,41 @@ class Alert(models.Model):
     @property
     def is_open(self):
         return self.resolved_at is None
+
+
+class TrafficGraph(models.Model):
+    """'Graph this interface': the poller turns rx/tx byte counters into bits/s (Cacti style)."""
+
+    nas = models.ForeignKey("radius.Nas", on_delete=models.CASCADE, related_name="traffic_graphs")
+    interface = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_rx_bytes = models.BigIntegerField(null=True, blank=True)
+    last_tx_bytes = models.BigIntegerField(null=True, blank=True)
+    last_sample_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["interface"]
+        constraints = [models.UniqueConstraint(fields=["nas", "interface"], name="nms_trafficgraph_nas_interface")]
+
+    def __str__(self):
+        return f"{self.nas} – {self.interface}"
+
+
+class TrafficPoint(models.Model):
+    """One bucket of a round-robin archive: AVERAGE and MAX of the samples in [ts, ts + resolution)."""
+
+    RESOLUTIONS = [(300, "5 minutes"), (1800, "30 minutes"), (7200, "2 hours"), (86400, "1 day")]
+
+    graph = models.ForeignKey(TrafficGraph, on_delete=models.CASCADE, related_name="points")
+    resolution = models.PositiveIntegerField(choices=RESOLUTIONS)
+    ts = models.DateTimeField(help_text="bucket start")
+    rx_avg = models.BigIntegerField(help_text="bits/s")
+    tx_avg = models.BigIntegerField(help_text="bits/s")
+    rx_max = models.BigIntegerField(help_text="bits/s")
+    tx_max = models.BigIntegerField(help_text="bits/s")
+    samples = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["ts"]
+        # The unique constraint's index on (graph, resolution, ts) also serves the graph queries.
+        constraints = [models.UniqueConstraint(fields=["graph", "resolution", "ts"], name="nms_trafficpoint_bucket")]

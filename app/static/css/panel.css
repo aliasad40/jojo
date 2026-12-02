@@ -391,7 +391,7 @@ pre { white-space: pre-wrap; word-break: break-word; }
   box-shadow: 0 2px 8px rgba(var(--ip-primary-rgb), .35);
 }
 
-.sidebar-nav { flex: 1 1 auto; overflow-y: auto; padding: .5rem 0 1.5rem; }
+.sidebar-nav { flex: 1 1 auto; overflow-y: auto; padding: 1rem 0 1.5rem; }
 .sidebar-nav .nav-group {
   padding: 1.1rem 1.5rem .4rem; font-size: .6875rem; font-weight: 600;
   letter-spacing: .08em; text-transform: uppercase; color: var(--ip-sidebar-muted);
@@ -636,3 +636,21 @@ pre { white-space: pre-wrap; word-break: break-word; }
   .badge-status { border: 1px solid currentColor; }
   a { color: inherit; text-decoration: none; }
 }
+
+/* Cacti convention in every theme: inbound green area, outbound blue line (fixed, not the theme primary). */
+:root { --ip-graph-in: #16A34A; --ip-graph-out: #1D4ED8; }
+[data-theme="midnight"] { --ip-graph-in: #22C55E; --ip-graph-out: #60A5FA; }
+
+/* ---- Interface traffic graphs (nms/traffic.html): inbound = success colour area, outbound = primary line ------ */
+
+.traffic-graph { display: block; width: 100%; height: auto; }
+.traffic-graph text { fill: var(--ip-muted); font-size: 11px; }
+.traffic-graph .tg-title { fill: var(--ip-text); font-size: 13px; font-weight: 600; }
+.traffic-graph .tg-grid { stroke: var(--ip-border); stroke-width: 1; stroke-dasharray: 2 3; }
+.traffic-graph .tg-axis { stroke: var(--ip-muted); stroke-width: 1; }
+.traffic-graph .tg-in { fill: var(--ip-graph-in); fill-opacity: .45; stroke: var(--ip-graph-in); stroke-width: 1; }
+.traffic-graph .tg-out { fill: none; stroke: var(--ip-graph-out); stroke-width: 1.75; stroke-linejoin: round; }
+.tg-swatch { display: inline-block; width: .8em; height: .8em; border-radius: 2px; vertical-align: -.05em; }
+.tg-swatch-in { background: var(--ip-graph-in); }
+.tg-swatch-out { background: var(--ip-graph-out); }
+.tg-legend th, .tg-legend td { white-space: nowrap; }

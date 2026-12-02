@@ -5,7 +5,7 @@ A self-hosted, white-label panel for small MikroTik PPPoE ISPs in Pakistan. It c
 - PPPoE login through FreeRADIUS (speed, suspend, expiry, CoA/Disconnect)
 - Customer register (**Annex-B**) and per-connection logs (**Annex-A**) from IPFIX flows, kept 400 days
 - Billing in 30-day periods with provincial sales tax, GST and s.236 advance tax, PDF tax invoices
-- Helpdesk, router monitoring with Telegram alerts, audit log
+- Helpdesk, router monitoring with Discord alerts, audit log
 
 One Ubuntu 26.04 server, one company, one command: `sudo ./install.sh`.
 
