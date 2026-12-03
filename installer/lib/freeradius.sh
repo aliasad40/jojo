@@ -36,6 +36,8 @@ step_freeradius() {
   systemctl enable freeradius
   if (( changed )) || ! systemctl is-active --quiet freeradius; then systemctl restart freeradius; fi
 
+  # Recreate the self-test user every run: a go-live cleanup (or anything else) may have deleted it.
+  as_icpanel shell -c 'from radius.services import ensure_selftest_user; ensure_selftest_user()' > /dev/null
   local try
   for try in 1 2 3 4 5; do
     if radius_selftest; then log "RADIUS self-test login passed"; return 0; fi

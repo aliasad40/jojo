@@ -77,3 +77,14 @@ def test_requires_yes(make_customer, nas):
 def test_unknown_category(db):
     with pytest.raises(CommandError, match="unknown categories"):
         run("--categories", "bogus", "--yes")
+
+
+@pytest.mark.django_db
+def test_customers_keep_radius_selftest_user(make_customer, nas):
+    from radius.models import RadCheck
+    from radius.services import SELFTEST_USER
+
+    make_customer()
+    RadCheck.objects.create(username=SELFTEST_USER, attribute="Cleartext-Password", op=":=", value="x")
+    run("--categories", "customers", "--yes")
+    assert list(RadCheck.objects.values_list("username", flat=True)) == [SELFTEST_USER]

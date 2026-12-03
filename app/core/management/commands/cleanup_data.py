@@ -18,6 +18,7 @@ from customers.models import Customer, CustomerVersion, Service
 from helpdesk.models import Ticket, TicketUpdate
 from nms.models import Alert, DeviceMetric, TrafficGraph, TrafficPoint
 from radius.models import RadAcct, RadCheck, RadPostAuth, RadReply
+from radius.services import SELFTEST_USER
 
 # Global FK-safe delete order: (category, model), children before the parents that PROTECT them.
 STEPS = [
@@ -89,7 +90,11 @@ class Command(BaseCommand):
 
     @staticmethod
     def _queryset(model):
-        return model.objects.filter(is_superuser=False) if model is get_user_model() else model.objects.all()
+        if model is get_user_model():
+            return model.objects.filter(is_superuser=False)
+        if model in (RadCheck, RadReply):  # the installer's RADIUS self-test login is not a customer
+            return model.objects.exclude(username=SELFTEST_USER)
+        return model.objects.all()
 
     def _purge_ipdr(self):
         from core.utils import service_control
