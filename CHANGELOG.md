@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-03
+
+### Fixed
+- Go-live cleanup no longer fails with a server error (500) when the audit log is selected; before, nothing at
+  all was deleted.
+- Clearing customers keeps the RADIUS self-test user, so updates and the health check keep passing.
+- "Take a backup first" now waits for the backup to finish before deleting anything.
+
+### Added
+- Go-live cleanup: "User accounts" (every user except superusers) and "IPDR" (NAT logs, log archives and
+  integrity files; needs IPDR typed to confirm, cannot be restored).
+- Users page: superusers can make another user a superuser.
+- Settings > System: "Check for updates" button.
+
 ### Added (recent)
 - Auto-update: a VERSION file is the single source of truth; each install checks GitHub hourly, shows a
   login banner when a newer release is out, and (Settings > System) can apply it on demand or automatically
