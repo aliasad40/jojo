@@ -17,7 +17,7 @@ WORK=""
 
 state() { printf '%s %s\n' "$1" "$2" > "${STATE}"; chmod 0644 "${STATE}" 2> /dev/null || true; }
 fail_state() { state failed "$1"; exit 1; }
-# shellcheck disable=SC2329  # invoked via trap cleanup EXIT
+# shellcheck disable=SC2317,SC2329  # invoked via trap cleanup EXIT
 cleanup() { [[ -z ${WORK} ]] || rm -rf "${WORK}"; }
 
 main() {
