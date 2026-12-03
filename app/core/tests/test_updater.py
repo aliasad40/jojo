@@ -53,3 +53,11 @@ def test_check_auto_applies_when_enabled(settings, tmp_path):
          mock.patch("core.utils.service_control", return_value=(True, "started")) as sc:
         updater.check()
     assert ("self-update", "1.1.0") in [c.args for c in sc.call_args_list]
+
+
+def test_read_status_not_stale_after_update(settings, tmp_path, monkeypatch):
+    settings.ICPANEL_STATE_DIR = tmp_path
+    updater.write_status({"current": "1.0.0", "latest": "1.0.1", "available": True})
+    monkeypatch.setattr(updater, "current_version", lambda: "1.0.1")  # the update has since been applied
+    assert updater.read_status()["available"] is False
+    assert updater.read_status()["current"] == "1.0.1"

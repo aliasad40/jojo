@@ -275,8 +275,9 @@ def system_reboot(request):
 @role_required(ADMIN)
 @require_POST
 def update_now(request):
-    version = read_status().get("latest")
-    if not version:
+    status = read_status()
+    version = status.get("latest")
+    if not status.get("available"):
         messages.error(request, "No update available to apply.")
         return redirect(reverse("core:settings") + SYSTEM_TAB)
     return _system_action(request, "system.update", ["self-update", version], {"version": version},

@@ -61,10 +61,14 @@ def write_status(status):
 
 
 def read_status():
+    """Last check's result, with `current`/`available` recomputed: an update since the check makes it stale."""
     try:
-        return json.loads(_status_file().read_text(encoding="utf-8"))
+        status = json.loads(_status_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    status["current"] = current_version()
+    status["available"] = bool(status.get("latest") and is_newer(status["latest"], status["current"]))
+    return status
 
 
 def check():
