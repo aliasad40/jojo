@@ -1,6 +1,7 @@
 import ipaddress
 import re
 from decimal import Decimal
+from zoneinfo import available_timezones
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -111,6 +112,17 @@ class TaxBillingForm(BootstrapMixin, forms.ModelForm):
         if value < 0:
             raise ValidationError("Cannot be negative.")
         return value
+
+
+class DateTimeForm(BootstrapMixin, forms.ModelForm):
+    """Settings > Date & time: panel/router timezone and the panel's upstream NTP server."""
+
+    timezone = forms.ChoiceField(choices=[(z, z) for z in sorted(available_timezones())], label="Timezone")
+
+    class Meta:
+        model = SiteSettings
+        fields = ["timezone", "ntp_server"]
+        labels = {"ntp_server": "NTP server"}
 
 
 class NotificationsForm(BootstrapMixin, forms.ModelForm):

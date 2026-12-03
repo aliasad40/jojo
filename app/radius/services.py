@@ -187,8 +187,11 @@ def selftest():
 
 
 def render_mikrotik_script(nas):
+    from core.models import SiteSettings
+
     return render_to_string(
         f"radius/mikrotik/v{nas.routeros_version}.rsc",
-        {"nas": nas, "server_ip": settings.ICPANEL_SERVER_IP, "api_password": nas.api_password},
+        {"nas": nas, "server_ip": settings.ICPANEL_SERVER_IP, "api_password": nas.api_password,
+         "timezone": SiteSettings.load().timezone},
     )
 

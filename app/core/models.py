@@ -100,6 +100,15 @@ class SiteSettings(models.Model):
     default_theme = models.CharField(max_length=12, choices=THEMES, default="ocean",
                                      help_text="Used by staff who have not picked their own theme")
 
+    timezone = models.CharField(
+        max_length=40, default="Asia/Karachi",
+        help_text="Panel display timezone; also set on the server and pushed to routers via the NAS script",
+    )
+    ntp_server = models.CharField(
+        max_length=120, blank=True,
+        help_text="Upstream NTP server for the panel (routers sync from the panel). Empty keeps the default",
+    )
+
     offsite_target = models.CharField(
         max_length=200, blank=True, help_text="user@host:/path for nightly rsync over SSH; empty = off"
     )

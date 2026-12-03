@@ -280,6 +280,7 @@ def test_router_screens(login, run, make_customer, nas):
     script = client.get(reverse("radius:router_script", args=[edge.pk]))
     assert script["Content-Disposition"] == 'attachment; filename="icpanel-edge3.rsc"'
     assert b"primary-ntp=" in script.content
+    assert b"time-zone-name=Asia/Karachi" in script.content  # C2: timezone pushed via the NAS script
     assert AuditLog.objects.filter(action="nas.script_download").exists()
 
     c = make_customer()  # its service's fallback NAS is `nas`

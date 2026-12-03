@@ -11,6 +11,7 @@ class DeviceMetric(models.Model):
     ppp_active = models.PositiveIntegerField(null=True)
     ntp_synced = models.BooleanField(null=True)
     clock_offset_ms = models.IntegerField(null=True)
+    router_clock = models.CharField(max_length=80, blank=True, default="", help_text="router /system clock at poll")
     interfaces = models.JSONField(default=dict, help_text="{name: running}")
     checked_at = models.DateTimeField(db_index=True)
 

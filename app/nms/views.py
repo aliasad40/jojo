@@ -81,6 +81,7 @@ def status(request):
         "routers": routers,
         "open_alerts": open_alerts,
         "history": history.get_page(request.GET.get("page")),
+        "now": timezone.localtime(),
     })
 
 

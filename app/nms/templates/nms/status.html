@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block title %}NMS{% endblock %}
 {% block content %}
-<h1 class="h4 mb-3">NMS</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h1 class="h4 mb-0">NMS</h1>
+  <div class="small text-body-secondary">
+    <i class="bi bi-telephone" aria-hidden="true"></i> Helpline: <span class="fw-semibold">{{ site.phone|default:"-" }}</span>
+    <span class="mx-2">·</span>
+    <i class="bi bi-envelope" aria-hidden="true"></i> Support: <span class="fw-semibold">{{ site.email|default:"-" }}</span>
+  </div>
+</div>
 <div id="nms-live" hx-get="{{ request.path }}" hx-trigger="every 60s" hx-select="#nms-live" hx-swap="outerHTML"
      hx-headers='{"X-Icpanel-Poll": "1"}'>
   <div class="row g-3 mb-4">
@@ -21,6 +28,8 @@
             <dt class="col-5">Uptime</dt><dd class="col-7">{{ m.uptime_display }}</dd>
             <dt class="col-5">PPPoE online</dt><dd class="col-7">{{ m.ppp_active|default_if_none:"-" }}</dd>
             <dt class="col-5">NTP</dt><dd class="col-7">{% if m.ntp_synced %}Synced{% elif m.ntp_synced is False %}<span class="text-danger">Not synced</span>{% else %}Unknown{% endif %}{% if m.clock_offset_ms is not None %} ({{ m.clock_offset_ms }} ms){% endif %}</dd>
+            <dt class="col-5">Router time</dt><dd class="col-7">{{ m.router_clock|default:"-" }}</dd>
+            <dt class="col-5">Server time</dt><dd class="col-7">{{ now|date:"d M Y H:i:s" }}</dd>
             {% for name, running in m.interfaces.items %}
             <dt class="col-5">{{ name }}</dt><dd class="col-7">{% if running %}Running{% else %}<span class="text-danger">Down</span>{% endif %}</dd>
             {% endfor %}

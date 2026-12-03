@@ -31,6 +31,7 @@ from core.forms import (
     AreaForm,
     CityForm,
     CompanyForm,
+    DateTimeForm,
     DistrictForm,
     NotificationsForm,
     OffsiteForm,
@@ -65,6 +66,7 @@ TABS = [
     ("portmap", "Port-to-app map"),
     ("offsite", "Off-site & allow-list"),
     ("backup", "Backup status"),
+    ("datetime", "Date & time"),
     ("system", "System"),
 ]
 TAB_ICONS = {
@@ -77,6 +79,7 @@ TAB_ICONS = {
     "portmap": "bi-diagram-3",
     "offsite": "bi-cloud-arrow-up",
     "backup": "bi-database-check",
+    "datetime": "bi-clock",
     "system": "bi-hdd-rack",
     "cleanup": "bi-eraser",
 }
@@ -85,6 +88,7 @@ SETTINGS_FORMS = {
     "tax": TaxBillingForm,
     "notifications": NotificationsForm,
     "offsite": OffsiteForm,
+    "datetime": DateTimeForm,
 }
 
 # Simple CRUD lists shown inside Settings tabs: kind -> (model, form, tab)
@@ -127,6 +131,16 @@ def backup_status():
     except OSError:  # /root not readable by the panel user: unknown
         key_present = None
     return {"last_backup": newest, "last_offsite": _mtime(OFFSITE_STAMP), "key_present": key_present}
+
+
+def _apply_time_settings(request, site):
+    """Push the chosen timezone (and NTP server) to the server OS; routers get it on the next NAS-script apply."""
+    ok, msg = service_control("set-timezone", site.timezone)
+    (messages.success if ok else messages.warning)(request, f"Server timezone: {msg}")
+    if site.ntp_server:
+        ok, msg = service_control("set-ntp", site.ntp_server)
+        (messages.success if ok else messages.warning)(request, f"Server NTP: {msg}")
+    messages.info(request, "Re-apply the NAS script on each router to push this timezone to them.")
 
 
 def _run_cleanup(request):
@@ -185,6 +199,8 @@ def settings_view(request):
                 if tab == "offsite" and "admin_allow_list" in form.changed_data:
                     ok, msg = run_nas_sync()
                     (messages.success if ok else messages.warning)(request, msg)
+                if tab == "datetime":
+                    _apply_time_settings(request, site)
                 return redirect(f"{reverse('core:settings')}?tab={tab}")
         else:
             form = form_class(instance=site, **kwargs)

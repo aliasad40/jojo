@@ -43,7 +43,7 @@ audit() {
 fail() { printf 'icpanel-service-control: %s\n' "$1" >&2; exit "${2:-1}"; }  # MESSAGE [EXIT_CODE]
 
 usage() {
-  printf 'Usage: icpanel-service-control restart <key> | status | reboot | cancel-reboot | backup | restore <backup> <key> <user>\nKeys: %s\n' \
+  printf 'Usage: icpanel-service-control restart <key> | set-timezone <tz> | set-ntp <server> | status | reboot | cancel-reboot | backup | restore <backup> <key> <user>\nKeys: %s\n' \
     "${KEYS[*]}" >&2
   exit 64
 }
@@ -76,6 +76,25 @@ restart() {
     timeout 25 systemctl restart -- "${UNITS[${key}]}"
     printf 'restarted: %s\n' "${key}"
   fi
+}
+
+set_timezone() {
+  local tz=$1
+  [[ ${tz} =~ ^[A-Za-z][A-Za-z0-9_+-]{0,39}(/[A-Za-z0-9_+-]{1,40}){0,2}$ && -f "/usr/share/zoneinfo/${tz}" ]] \
+    || fail "unknown timezone '${tz//[^A-Za-z0-9_+/-]/?}'" 64
+  need_root
+  timedatectl set-timezone "${tz}"
+  printf 'server timezone set to %s\n' "${tz}"
+}
+
+set_ntp() {
+  local server=$1
+  [[ ${server} =~ ^[A-Za-z0-9][A-Za-z0-9.:-]{0,119}$ ]] || fail "bad NTP server '${server//[^A-Za-z0-9.:-]/?}'" 64
+  need_root
+  printf 'server %s iburst\n' "${server}" > /etc/chrony/conf.d/icpanel-upstream.conf
+  chmod 0644 /etc/chrony/conf.d/icpanel-upstream.conf
+  timeout 25 systemctl restart chrony.service
+  printf 'upstream NTP server set to %s\n' "${server}"
 }
 
 readonly BACKUP_DIR=/var/backups/icpanel
@@ -140,6 +159,8 @@ main() {
   audit "$@"
   case "${1:-} $#" in
     "restart 2") restart "$2" ;;
+    "set-timezone 2") set_timezone "$2" ;;
+    "set-ntp 2") set_ntp "$2" ;;
     "status 1") status ;;
     "reboot 1")
       need_root

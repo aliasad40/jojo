@@ -110,6 +110,9 @@ def read_router(nas, traffic=()):
         data["ppp_active"] = sum(1 for _ in api.path("ppp", "active"))
         ntp = next(iter(api.path("system", "ntp", "client")), {})
         data["ntp_synced"], data["clock_offset_ms"] = parse_ntp(ntp)
+        clock = next(iter(api.path("system", "clock")), {})
+        data["router_clock"] = " ".join(v for v in (clock.get("date"), clock.get("time"),
+                                                     clock.get("time-zone-name")) if v)
     except Exception as exc:  # a partial read still keeps what was collected
         log.warning("nms: API read from %s failed: %s", nas.name, type(exc).__name__)
     finally:

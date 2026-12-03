@@ -156,6 +156,16 @@ def test_poller_records_traffic(graph, site):
     purge.assert_called_once()  # hourly, not every poll
 
 
+def test_collector_reads_router_clock(nas):
+    rows = {("system", "clock"): [{"date": "2026-12-03", "time": "18:30:45", "time-zone-name": "Asia/Karachi"}]}
+    api = mock.MagicMock()
+    api.path.side_effect = lambda *p: iter(rows.get(p, []))
+    with mock.patch.object(collector, "ping", return_value=True), \
+            mock.patch.object(collector, "connect_api", return_value=api):
+        data = collector.read_router(nas)
+    assert data["router_clock"] == "2026-12-03 18:30:45 Asia/Karachi"
+
+
 def test_collector_reads_counters(nas):
     rows = {("interface",): [{"name": "ether1", "running": True, "rx-byte": 123, "tx-byte": 456},
                              {"name": "ether2", "running": False, "rx-byte": 1, "tx-byte": 2},

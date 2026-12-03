@@ -16,7 +16,8 @@
 # 2. PPP AAA through RADIUS, interim update every 5 minutes
 /ppp aaa set use-radius=yes accounting=yes interim-update=5m
 
-# 3. NTP client -> panel server
+# 3. NTP client -> panel server, and the panel's timezone
+/system clock set time-zone-name={{ timezone }}
 {% block ntp %}{% endblock %}
 
 # 4. Remote logging: firewall (the Annex-A NAT lines) -> log server (Alog) UDP 514. Nothing else is sent.
