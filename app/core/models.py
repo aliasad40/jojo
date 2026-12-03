@@ -108,6 +108,10 @@ class SiteSettings(models.Model):
         max_length=120, blank=True,
         help_text="Upstream NTP server for the panel (routers sync from the panel). Empty keeps the default",
     )
+    auto_update = models.BooleanField(
+        default=False,
+        help_text="Apply a new release automatically when the hourly check finds one. Off: notify only",
+    )
 
     offsite_target = models.CharField(
         max_length=200, blank=True, help_text="user@host:/path for nightly rsync over SSH; empty = off"

@@ -2,7 +2,10 @@
 # shellcheck disable=SC2034  # constants and RENDER_CHANGED are used by the files that source this one
 # Shared helpers for install.sh and the ops scripts. Sourced, never executed.
 
-readonly ICPANEL_VERSION="0.0.1-dev"
+# Single source of truth: the VERSION file at the release/install root (../../ from here).
+ICPANEL_VERSION=$(tr -d '[:space:]' < "$(dirname -- "${BASH_SOURCE[0]}")/../../VERSION" 2> /dev/null) || true
+: "${ICPANEL_VERSION:=0.0.0-unknown}"
+readonly ICPANEL_VERSION
 
 # Runtime layout (docs/dev-contract.md).
 readonly ICPANEL_HOME=/opt/icpanel

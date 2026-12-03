@@ -1,0 +1,61 @@
+"""B3: System tab software-update card (toggle + Update now) and the login banner."""
+
+from unittest import mock
+
+import pytest
+from django.contrib.auth.models import Group, User
+from django.urls import reverse
+
+from core.models import SiteSettings
+from core.roles import ADMIN
+
+SETTINGS = reverse("core:settings")
+
+
+def _admin(client):
+    u = User.objects.create_user("adm", "a@e.com", "Str0ng-pass-123")
+    u.groups.add(Group.objects.get(name=ADMIN))
+    client.force_login(u)
+
+
+@pytest.mark.django_db
+def test_system_tab_shows_version(client):
+    _admin(client)
+    r = client.get(SETTINGS + "?tab=system")
+    assert r.status_code == 200 and b"Software update" in r.content
+
+
+@pytest.mark.django_db
+def test_update_auto_toggle(client):
+    _admin(client)
+    client.post(reverse("core:update_auto"), {"auto_update": "on"})
+    assert SiteSettings.load().auto_update is True
+    client.post(reverse("core:update_auto"), {})
+    assert SiteSettings.load().auto_update is False
+
+
+@pytest.mark.django_db
+def test_update_now_triggers_apply(client):
+    _admin(client)
+    with mock.patch("core.views.read_status", return_value={"latest": "1.1.0", "available": True}), \
+         mock.patch("core.views.service_control", return_value=(True, "ok")) as sc:
+        client.post(reverse("core:update_now"))
+    assert ("self-update", "1.1.0") in [c.args for c in sc.call_args_list]
+
+
+@pytest.mark.django_db
+def test_update_now_no_update(client):
+    _admin(client)
+    with mock.patch("core.views.read_status", return_value={}), \
+         mock.patch("core.views.service_control") as sc:
+        client.post(reverse("core:update_now"))
+    sc.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_login_banner_for_admin(client):
+    _admin(client)
+    with mock.patch("core.context_processors.read_status",
+                    return_value={"available": True, "latest": "1.1.0", "current": "1.0.0"}):
+        r = client.get(SETTINGS + "?tab=company")
+    assert b"New version" in r.content and b"1.1.0" in r.content

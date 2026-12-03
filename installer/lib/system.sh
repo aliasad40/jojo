@@ -13,6 +13,8 @@ step_system() {
   install -d -m 0751 -o root -g icpanel "${BACKUP_DIR}"
   install -d -m 0755 -o icpanel -g icpanel "${STATIC_DIR}" "${MEDIA_DIR}" "${MEDIA_DIR}/branding"
   install -d -m 0750 -o icpanel -g icpanel "${ARCHIVE_DIR}"
+  # Auto-update: the hourly check (as icpanel) writes update-status.json here; the panel reads it.
+  install -d -m 0750 -o icpanel -g icpanel "${DATA_DIR}/state"
   # Settings > Backup > Restore uploads (backup and key); the root helper moves them out before use.
   install -d -m 0700 -o icpanel -g icpanel "${DATA_DIR}/restore-upload"
   # uninstall.sh --purge uses this as the start of the data an Archive Export must cover.

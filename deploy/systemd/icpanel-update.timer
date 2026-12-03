@@ -1,0 +1,12 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel update check (hourly) (timer)
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10min
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

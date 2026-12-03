@@ -4,6 +4,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Added (recent)
+- Auto-update: a VERSION file is the single source of truth; each install checks GitHub hourly, shows a
+  login banner when a newer release is out, and (Settings > System) can apply it on demand or automatically
+  with auto-rollback on failure.
+- Go-live cleanup tool (Settings, superuser only): clear logs, sessions, customers, billing and more before
+  going live, with a backup-first option.
+- NMS status page shows each router's clock and the server time, plus company helpline and support email.
+- Settings > Date & time: panel timezone and upstream NTP server, applied to the server OS and pushed to
+  routers via the generated MikroTik script.
+- Invoices show the tax percentage applied.
+
+### Changed (recent)
+- A NAS can be deleted even while customers reference it; those customers keep working and fall back to a
+  broadcast disconnect.
+
 ### Removed
 - IPFIX flows (nfcapd, UDP 2055), the "syslog srcnat" Annex-A source and Router Logs (rsyslog, UDP 5140):
   every router sends its NAT log lines to Alog only. The router script removes the old entries on import;

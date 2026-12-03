@@ -47,12 +47,12 @@ from core.forms import (
 from core.management.commands.cleanup_data import CATEGORIES, CATEGORY_LABELS
 from core.models import THEMES, AuditLog, SiteSettings, StaffProfile
 from core.roles import ADMIN, ALL_ROLES, has_role, role_required
+from core.updater import read_status
 from core.utils import SERVICES, client_ip, run_nas_sync, service_control, service_states
+from core.version import current_version
 from customers.models import Area, City, District
 from customers.services import fill_district
 from radius.views import nas_rows
-
-ICPANEL_VERSION = "1.0.0-beta"
 
 User = get_user_model()
 
@@ -231,6 +231,8 @@ def settings_view(request):
     elif tab == "system":
         states, ctx["status_error"] = service_states()
         ctx["services"] = [(key, label, warning, states[key]) for key, (label, warning) in SERVICES.items()]
+        ctx["update"] = read_status()
+        ctx["current_version"] = current_version()
     return render(request, "core/settings.html", ctx)
 
 
@@ -264,6 +266,28 @@ def system_reboot(request):
         return redirect(reverse("core:settings") + SYSTEM_TAB)
     return _system_action(request, "system.reboot", ["reboot"], {},
                           "Server reboot scheduled in 1 minute. Use Cancel reboot to stop it.")
+
+
+@role_required(ADMIN)
+@require_POST
+def update_now(request):
+    version = read_status().get("latest")
+    if not version:
+        messages.error(request, "No update available to apply.")
+        return redirect(reverse("core:settings") + SYSTEM_TAB)
+    return _system_action(request, "system.update", ["self-update", version], {"version": version},
+                          f"Update to {version} started; the panel will back up and restart shortly.")
+
+
+@role_required(ADMIN)
+@require_POST
+def update_auto(request):
+    site = SiteSettings.load()
+    site.auto_update = bool(request.POST.get("auto_update"))
+    site.save(update_fields=["auto_update"])
+    audit(request, "settings.auto_update", after={"auto_update": site.auto_update})
+    messages.success(request, "Auto-update turned on." if site.auto_update else "Auto-update turned off.")
+    return redirect(reverse("core:settings") + SYSTEM_TAB)
 
 
 # ---- Backups (Settings > Backup) ----------------------------------------------------------------------------------
@@ -603,7 +627,7 @@ def set_theme(request):
 
 @login_required
 def about(request):
-    return render(request, "core/about.html", {"version": ICPANEL_VERSION})
+    return render(request, "core/about.html", {"version": current_version()})
 
 
 @role_required(ADMIN)

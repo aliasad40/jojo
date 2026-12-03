@@ -43,7 +43,7 @@ audit() {
 fail() { printf 'icpanel-service-control: %s\n' "$1" >&2; exit "${2:-1}"; }  # MESSAGE [EXIT_CODE]
 
 usage() {
-  printf 'Usage: icpanel-service-control restart <key> | set-timezone <tz> | set-ntp <server> | status | reboot | cancel-reboot | backup | restore <backup> <key> <user>\nKeys: %s\n' \
+  printf 'Usage: icpanel-service-control restart <key> | set-timezone <tz> | set-ntp <server> | self-update <version> | status | reboot | cancel-reboot | backup | restore <backup> <key> <user>\nKeys: %s\n' \
     "${KEYS[*]}" >&2
   exit 64
 }
@@ -95,6 +95,25 @@ set_ntp() {
   chmod 0644 /etc/chrony/conf.d/icpanel-upstream.conf
   timeout 25 systemctl restart chrony.service
   printf 'upstream NTP server set to %s\n' "${server}"
+}
+
+self_update() {
+  local version=$1
+  [[ ${version} =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || fail "bad version '${version//[^0-9.]/?}'" 64
+  need_root
+  local state
+  state=$(systemctl show -p ActiveState --value icpanel-selfupdate.service)
+  [[ ${state} == inactive || ${state} == failed ]] || fail "an update is already running" 75
+  printf 'running Starting the update\n' > /run/icpanel-update.state
+  chmod 0644 /run/icpanel-update.state
+  # Its own transient unit: selfupdate.sh runs update.sh, which stops icpanel-web (the caller). --no-block:
+  # the start job lasts the whole update; the panel must get its answer now.
+  systemd-run --unit=icpanel-selfupdate --collect --quiet --no-block --property=Type=oneshot \
+    /opt/icpanel/installer/selfupdate.sh "${version}" || {
+    printf 'failed Could not start the update (journalctl -t icpanel-service-control)\n' > /run/icpanel-update.state
+    fail "systemd-run failed"
+  }
+  printf 'update started\n'
 }
 
 readonly BACKUP_DIR=/var/backups/icpanel
@@ -161,6 +180,7 @@ main() {
     "restart 2") restart "$2" ;;
     "set-timezone 2") set_timezone "$2" ;;
     "set-ntp 2") set_ntp "$2" ;;
+    "self-update 2") self_update "$2" ;;
     "status 1") status ;;
     "reboot 1")
       need_root

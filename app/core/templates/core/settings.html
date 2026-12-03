@@ -184,6 +184,26 @@
 
   {% elif tab == "system" %}
     {% if status_error %}<div class="alert alert-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Service status unavailable: {{ status_error }}</div>{% endif %}
+    <div class="panel-card mb-3">
+      <div class="panel-card-head">Software update</div>
+      <div class="panel-card-body">
+        <p class="m-0">Installed version: <strong>{{ current_version }}</strong>{% if update.checked_at %} · last checked {{ update.checked_at|slice:":16" }}{% endif %}</p>
+        {% if update.available %}
+          <div class="alert alert-info mt-2 mb-2">New version <strong>{{ update.latest }}</strong> available.
+            {% if update.notes %}<details class="mt-1"><summary>What changed</summary><pre class="small mb-0" style="white-space:pre-wrap">{{ update.notes }}</pre></details>{% endif %}
+          </div>
+          <form method="post" action="{% url 'core:update_now' %}" onsubmit="return confirm('Update to {{ update.latest|escapejs }} now? The panel will back up and restart.')">{% csrf_token %}
+            <button class="btn btn-primary btn-sm"><i class="bi bi-download" aria-hidden="true"></i> Update now</button>
+          </form>
+        {% else %}
+          <p class="page-sub m-0 mt-1">You are on the latest version.</p>
+        {% endif %}
+        <form method="post" action="{% url 'core:update_auto' %}" class="form-check form-switch mt-3">{% csrf_token %}
+          <input type="checkbox" class="form-check-input" id="auto_update" name="auto_update" {% if site_obj.auto_update %}checked{% endif %} onchange="this.form.submit()">
+          <label class="form-check-label" for="auto_update">Apply updates automatically (hourly check). Off: notify only.</label>
+        </form>
+      </div>
+    </div>
     <div class="page-head mb-3">
       <p class="page-sub m-0">Live state of the server services. Every restart and reboot is audit-logged.</p>
     </div>

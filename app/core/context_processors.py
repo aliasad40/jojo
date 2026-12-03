@@ -1,5 +1,6 @@
 from core.models import THEMES, SiteSettings
 from core.roles import ADMIN, COMPLIANCE, OPERATOR, user_roles
+from core.updater import read_status
 
 
 def panel(request):
@@ -16,4 +17,5 @@ def panel(request):
         "is_admin": is_admin,
         "is_operator": is_admin or OPERATOR in roles,
         "is_compliance": is_admin or COMPLIANCE in roles,
+        "update_status": read_status() if is_admin else {},
     }

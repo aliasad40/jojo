@@ -141,6 +141,9 @@ ICPANEL_BACKUP_DIR = Path(env("ICPANEL_BACKUP_DIR", "/var/backups/icpanel"))
 # Settings > Backup > Restore: uploads land here (0700 icpanel) and the root helper moves them out before use.
 ICPANEL_RESTORE_UPLOAD_DIR = Path(env("ICPANEL_RESTORE_UPLOAD_DIR", "/var/lib/icpanel/restore-upload"))
 ICPANEL_RESTORE_STATE = Path("/run/icpanel-restore.state")
+# Auto-update: the hourly check (icpanel-update.timer) writes update-status.json here; the apply writes its progress.
+ICPANEL_STATE_DIR = Path(env("ICPANEL_STATE_DIR", "/var/lib/icpanel/state"))
+ICPANEL_UPDATE_STATE = Path("/run/icpanel-update.state")
 # Large uploads are written straight into that directory, so a multi-GB backup is renamed, not copied.
 FILE_UPLOAD_TEMP_DIR = str(ICPANEL_RESTORE_UPLOAD_DIR) if ICPANEL_RESTORE_UPLOAD_DIR.is_dir() else None
 ICPANEL_SERVER_IP = env("ICPANEL_SERVER_IP", "127.0.0.1")

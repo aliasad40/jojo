@@ -10,6 +10,7 @@ step_app() {
     "${ROOT_DIR}/app/" "${ICPANEL_HOME}/app/"
   chown -R root:root "${ICPANEL_HOME}/app"
   install -m 0644 -o root -g root "${ROOT_DIR}/requirements.txt" "${ICPANEL_HOME}/requirements.txt"
+  install -m 0644 -o root -g root "${ROOT_DIR}/VERSION" "${ICPANEL_HOME}/VERSION"
   # Ops scripts run by the timers (backup, offsite) and by hand (healthcheck, restore, uninstall).
   rsync -a --delete "${ROOT_DIR}/installer/" "${ICPANEL_HOME}/installer/"
   chown -R root:root "${ICPANEL_HOME}/installer"
