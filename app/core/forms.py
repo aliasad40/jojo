@@ -295,8 +295,9 @@ class UserCreateForm(BootstrapMixin, UserCreationForm):
 
     class Meta(UserCreationForm.Meta):
         model = get_user_model()
-        fields = ("username", "first_name", "email")
-        labels = {"first_name": "Name"}
+        fields = ("username", "first_name", "email", "is_superuser")
+        labels = {"first_name": "Name", "is_superuser": "Superuser"}
+        help_texts = {"is_superuser": "Full access, including Settings > Go-live cleanup (delete everything)."}
 
 
 class UserEditForm(BootstrapMixin, forms.ModelForm):
@@ -304,8 +305,9 @@ class UserEditForm(BootstrapMixin, forms.ModelForm):
 
     class Meta:
         model = get_user_model()
-        fields = ("first_name", "email")
-        labels = {"first_name": "Name"}
+        fields = ("first_name", "email", "is_superuser")
+        labels = {"first_name": "Name", "is_superuser": "Superuser"}
+        help_texts = {"is_superuser": "Full access, including Settings > Go-live cleanup (delete everything)."}
 
 
 class UserPasswordForm(BootstrapMixin, SetPasswordForm):

@@ -2,9 +2,11 @@
 
 Deletion runs in one transaction in FK-safe order (children before parents). Picking `customers` also clears
 their invoices and tickets, because Invoice.customer and Ticket.customer are PROTECT. Kept always: site
-settings, NAS, packages, item types, areas/cities, and users.
+settings, NAS, packages, item types, areas/cities, and superusers. `users` deletes every other account;
+`ipdr` empties the NAT logs and archives through the root helper (outside the transaction, irreversible).
 """
 
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
@@ -26,9 +28,10 @@ STEPS = [
     ("customers", Service), ("customers", CustomerVersion),
     ("customers", RadCheck), ("customers", RadReply), ("customers", Customer),
     ("compliance", InspectionReport), ("compliance", ArchiveJob), ("compliance", RadAcctExport),
+    ("users", get_user_model()),  # non-superusers only, see _queryset
     ("audit", AuditLog),  # last, so the cleanup's own audit row (written after) is the one that remains
 ]  # fmt: skip
-CATEGORIES = ["nms", "sessions", "helpdesk", "billing", "customers", "compliance", "audit"]
+CATEGORIES = ["nms", "sessions", "helpdesk", "billing", "customers", "compliance", "users", "audit", "ipdr"]
 # Shown on the Settings > Go-live cleanup screen (A2). Order follows CATEGORIES.
 CATEGORY_LABELS = {
     "nms": "NMS metrics, traffic graphs & alerts",
@@ -37,7 +40,9 @@ CATEGORY_LABELS = {
     "billing": "Invoices & payments",
     "customers": "Customers & services (also clears their invoices & tickets)",
     "compliance": "Compliance reports & export marks",
+    "users": "User accounts (every user except superusers)",
     "audit": "Audit log",
+    "ipdr": "IPDR: NAT logs (ClickHouse), log archives and integrity files — PTA data, cannot be restored",
 }
 # A customer row is PROTECTed by its invoices and tickets, so clearing customers must clear these too.
 REQUIRES = {"customers": {"billing", "helpdesk"}}
@@ -58,7 +63,7 @@ class Command(BaseCommand):
         steps = [(cat, model) for cat, model in STEPS if cat in selected]
 
         if opts["dry_run"]:
-            counts = {model._meta.label: model.objects.count() for _, model in steps}
+            counts = {model._meta.label: self._queryset(model).count() for _, model in steps}
             self._report(counts, selected, dry_run=True)
             return
 
@@ -67,16 +72,33 @@ class Command(BaseCommand):
 
         counts = {}
         with transaction.atomic():
-            if "audit" in selected and connection.vendor == "postgresql":
+            # Deleting users nulls AuditLog.user (an UPDATE), so they also need the trigger lifted.
+            if selected & {"audit", "users"} and connection.vendor == "postgresql":
                 with connection.cursor() as cur:  # lifts the append-only trigger for this transaction only
                     cur.execute("SET LOCAL icpanel.audit_purge = 'on'")
             for _, model in steps:
                 if model is Customer:
                     self._delete_kyc_files()
-                counts[model._meta.label] = model.objects.count()
-                model.objects.all().delete()
+                qs = self._queryset(model)
+                counts[model._meta.label] = qs.count()
+                qs.delete()
             audit(None, "data.cleanup", after={"categories": sorted(selected), "counts": counts})
+        if "ipdr" in selected:
+            self._purge_ipdr()
         self._report(counts, selected, dry_run=False)
+
+    @staticmethod
+    def _queryset(model):
+        return model.objects.filter(is_superuser=False) if model is get_user_model() else model.objects.all()
+
+    def _purge_ipdr(self):
+        from core.utils import service_control
+
+        ok, detail = service_control("purge-ipdr")
+        if not ok:
+            raise CommandError(f"database data deleted, but the IPDR purge failed: {detail}")
+        audit(None, "data.cleanup.ipdr")
+        self.stdout.write(detail.strip())
 
     def _selected(self, opts):
         chosen = set(CATEGORIES) if opts["all"] else {c.strip() for c in opts["categories"].split(",") if c.strip()}
@@ -100,10 +122,10 @@ class Command(BaseCommand):
     def _backup(self):
         from core.utils import service_control
 
-        ok, detail = service_control("backup")
+        ok, detail = service_control("backup-wait")  # wait: deleting while it runs would miss data
         if not ok:
             raise CommandError(f"backup failed, nothing deleted: {detail}")
-        self.stdout.write("backup started")
+        self.stdout.write("backup finished")
 
     def _report(self, counts, selected, dry_run):
         verb = "would delete" if dry_run else "deleted"

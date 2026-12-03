@@ -152,6 +152,9 @@ def _run_cleanup(request):
     if not cats:
         messages.error(request, "Select at least one category to clear.")
         return redirect(f"{reverse('core:settings')}?tab=cleanup")
+    if "ipdr" in cats and request.POST.get("confirm_ipdr") != "IPDR":
+        messages.error(request, "IPDR logs are PTA records: type IPDR in the second box. Nothing was deleted.")
+        return redirect(f"{reverse('core:settings')}?tab=cleanup")
     backup = bool(request.POST.get("backup"))
     out = StringIO()
     try:
@@ -482,6 +485,13 @@ def _user_form(request, form, title, hform):
     return render(request, "core/user_form.html", ctx)
 
 
+def _superuser_gate(request, form):
+    """Only a superuser may grant or revoke superuser; for anyone else the field is not on the form."""
+    if not request.user.is_superuser:
+        form.fields.pop("is_superuser")
+    return form
+
+
 def _hr_form(request, user=None):
     profile = (StaffProfile.objects.filter(user=user).first() if user else None) or StaffProfile()
     return StaffProfileForm(request.POST or None, instance=profile, prefix="hr")
@@ -505,7 +515,7 @@ def users(request):
 
 @role_required(ADMIN)
 def user_new(request):
-    form = UserCreateForm(request.POST or None)
+    form = _superuser_gate(request, UserCreateForm(request.POST or None))
     hform = _hr_form(request)
     if request.method == "POST" and form.is_valid() & hform.is_valid():  # bitwise: show every error
         with transaction.atomic():
@@ -521,12 +531,15 @@ def user_new(request):
 @role_required(ADMIN)
 def user_edit(request, pk):
     user = get_object_or_404(User, pk=pk)
-    form = UserEditForm(request.POST or None, instance=user, initial={"role": role_of(user)})
+    was_superuser = user.is_superuser  # is_valid() copies the posted value onto the instance
+    form = _superuser_gate(request, UserEditForm(request.POST or None, instance=user, initial={"role": role_of(user)}))
     hform = _hr_form(request, user)
     if request.method == "POST" and form.is_valid() & hform.is_valid():
         role = form.cleaned_data["role"]
         if role != role_of(user) and user == request.user:
             form.add_error("role", "You cannot change your own role.")
+        elif user == request.user and user.is_superuser != was_superuser:
+            form.add_error("is_superuser", "You cannot change your own superuser status.")
         elif role != ADMIN and is_last_admin(user):
             form.add_error("role", "This is the last active Admin.")
         else:

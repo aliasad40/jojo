@@ -5,6 +5,9 @@
 #   icpanel-service-control reboot          reboot in 1 minute (shutdown -r +1)
 #   icpanel-service-control cancel-reboot   cancel a scheduled reboot (shutdown -c)
 #   icpanel-service-control backup          start icpanel-backup.service now (Settings > Backup)
+#   icpanel-service-control backup-wait     run icpanel-backup.service and wait for it (go-live cleanup, max 25 s)
+#   icpanel-service-control purge-ipdr      go-live cleanup: empty the ClickHouse NAT log table, the Alog and panel
+#                                           archives and the integrity dir (manifest + RADIUS CSVs). Irreversible.
 #   icpanel-service-control restore <backup> <key> <panel-user>
 #                                           start installer/restore.sh --yes in the transient unit icpanel-restore.
 #                                           <backup>: a name in /var/backups/icpanel or upload-<hex>.tar.age in the
@@ -43,7 +46,7 @@ audit() {
 fail() { printf 'icpanel-service-control: %s\n' "$1" >&2; exit "${2:-1}"; }  # MESSAGE [EXIT_CODE]
 
 usage() {
-  printf 'Usage: icpanel-service-control restart <key> | set-timezone <tz> | set-ntp <server> | self-update <version> | status | reboot | cancel-reboot | backup | restore <backup> <key> <user>\nKeys: %s\n' \
+  printf 'Usage: icpanel-service-control restart <key> | set-timezone <tz> | set-ntp <server> | self-update <version> | status | reboot | cancel-reboot | backup | backup-wait | purge-ipdr | restore <backup> <key> <user>\nKeys: %s\n' \
     "${KEYS[*]}" >&2
   exit 64
 }
@@ -174,6 +177,27 @@ restore() {
   printf 'restore started\n'
 }
 
+# Go-live only (Settings > Go-live cleanup, superuser + typed IPDR confirmation). Fixed paths, no arguments.
+purge_ipdr() {
+  need_root
+  local pw
+  pw=$(sed -n 's/^NLS_CLICKHOUSE_PASSWORD=//p' /etc/network-log-server/.env)
+  [[ -n ${pw} ]] || fail "ClickHouse netlog password not found in /etc/network-log-server/.env"
+  printf 'header = "X-ClickHouse-User: netlog"
+header = "X-ClickHouse-Key: %s"
+' "${pw}"     | curl -fsS --max-time 20 -K - --data-binary 'TRUNCATE TABLE network_logs.nat_logs' http://127.0.0.1:8123/     || fail "ClickHouse TRUNCATE failed"
+  find /var/backups/network-log-server/archive /var/lib/icpanel/archive -mindepth 1 -delete 2> /dev/null || true
+  local manifest=/var/lib/icpanel/integrity/manifest.log
+  find /var/lib/icpanel/integrity -mindepth 1 ! -path "${manifest}" -delete
+  if [[ -f ${manifest} ]]; then  # append-only (chattr +a): lift, empty, restore
+    chattr -a "${manifest}"
+    : > "${manifest}"
+    chattr +a "${manifest}"
+  fi
+  printf 'IPDR purged: NAT logs, archives and integrity files
+'
+}
+
 main() {
   audit "$@"
   case "${1:-} $#" in
@@ -193,6 +217,14 @@ main() {
       systemctl start --no-block icpanel-backup.service
       printf 'backup started\n'
       ;;
+    "backup-wait 1")
+      need_root
+      # shortcut: 25 s fits a test-data DB inside the panel's 30 s call; a big DB fails safely (nothing deleted).
+      timeout 25 systemctl start icpanel-backup.service || fail "backup did not finish in 25 s"
+      printf 'backup finished
+'
+      ;;
+    "purge-ipdr 1") purge_ipdr ;;
     "restore 4") restore "$2" "$3" "$4" ;;
     "cancel-reboot 1")
       need_root

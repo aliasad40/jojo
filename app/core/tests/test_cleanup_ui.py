@@ -66,3 +66,77 @@ def test_db_error_shows_message_not_500(client, monkeypatch):
     client.force_login(_user("root", True))
     resp = client.post(SETTINGS + "?tab=cleanup", {"categories": ["audit"], "confirm": "CLEAN"}, follow=True)
     assert resp.status_code == 200 and "Cleanup failed, nothing deleted" in resp.content.decode()
+
+
+@pytest.fixture
+def helper_calls(monkeypatch):
+    import core.utils
+
+    calls = []
+    monkeypatch.setattr(core.utils, "service_control", lambda *a: calls.append(a) or (True, "IPDR purged\n"))
+    return calls
+
+
+@pytest.mark.django_db
+def test_users_category_keeps_superusers(client):
+    root = _user("root", True)
+    _user("op1", False)
+    client.force_login(root)
+    client.post(SETTINGS + "?tab=cleanup", {"categories": ["users"], "confirm": "CLEAN"}, follow=True)
+    assert list(User.objects.values_list("username", flat=True)) == ["root"]
+
+
+@pytest.mark.django_db
+def test_ipdr_needs_typed_confirm(client, helper_calls):
+    client.force_login(_user("root", True))
+    resp = client.post(SETTINGS + "?tab=cleanup", {"categories": ["ipdr"], "confirm": "CLEAN"}, follow=True)
+    assert helper_calls == [] and "type IPDR" in resp.content.decode()
+
+
+@pytest.mark.django_db
+def test_ipdr_purge_and_waited_backup(client, helper_calls):
+    client.force_login(_user("root", True))
+    client.post(SETTINGS + "?tab=cleanup",
+                {"categories": ["ipdr"], "confirm": "CLEAN", "confirm_ipdr": "IPDR", "backup": "1"}, follow=True)
+    assert helper_calls == [("backup-wait",), ("purge-ipdr",)]  # backup finishes before anything is deleted
+
+
+@pytest.mark.django_db
+def test_failed_backup_deletes_nothing(client, monkeypatch):
+    import core.utils
+
+    monkeypatch.setattr(core.utils, "service_control", lambda *a: (False, "timeout"))
+    client.force_login(_user("root", True))
+    _alert()
+    client.post(SETTINGS + "?tab=cleanup", {"categories": ["nms"], "confirm": "CLEAN", "backup": "1"})
+    assert Alert.objects.count() == 1
+
+
+def _user_post(**extra):
+    return {"first_name": "Op", "email": "op@e.com", "role": ADMIN, **{f"hr-{k}": "" for k in ("designation",)},
+            **extra}
+
+
+@pytest.mark.django_db
+def test_only_superuser_can_grant_superuser(client):
+    target = _user("op1", False)
+    client.force_login(_user("adm", False))
+    url = reverse("core:user_edit", args=[target.pk])
+    assert 'name="is_superuser"' not in client.get(url).content.decode()
+    client.post(url, _user_post(is_superuser="on"))
+    target.refresh_from_db()
+    assert not target.is_superuser
+    client.force_login(_user("root", True))
+    assert 'name="is_superuser"' in client.get(url).content.decode()
+    client.post(url, _user_post(is_superuser="on"))
+    target.refresh_from_db()
+    assert target.is_superuser
+
+
+@pytest.mark.django_db
+def test_superuser_cannot_demote_self(client):
+    root = _user("root", True)
+    client.force_login(root)
+    client.post(reverse("core:user_edit", args=[root.pk]), _user_post())
+    root.refresh_from_db()
+    assert root.is_superuser

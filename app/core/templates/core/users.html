@@ -16,7 +16,7 @@
       <td data-label="Username" class="fw-semibold">{{ u.username }}</td>
       <td data-label="Name">{{ u.first_name|default:"-" }}</td>
       <td data-label="Designation">{{ hr.designation|default:"-" }}{% if hr.department %}<div class="small text-body-secondary">{{ hr.department }}</div>{% endif %}</td>
-      <td data-label="Role">{{ role|default:"-" }}</td>
+      <td data-label="Role">{{ role|default:"-" }}{% if u.is_superuser %} <span class="badge text-bg-danger">Superuser</span>{% endif %}</td>
       <td data-label="Shift" class="text-nowrap">{% if hr.shift_start %}{{ hr.shift_start|time:"H:i" }}–{{ hr.shift_end|time:"H:i" }}
         {% if hr.on_shift %}<span class="badge-status status-active">On shift</span>{% else %}<span class="badge-status status-disabled">Off</span>{% endif %}
         {% if hr.weekly_off is not None %}<div class="small text-body-secondary">Off: {{ hr.get_weekly_off_display }}</div>{% endif %}{% else %}-{% endif %}</td>

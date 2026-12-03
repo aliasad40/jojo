@@ -234,7 +234,9 @@
   {% elif tab == "cleanup" %}
     <div class="alert alert-danger"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i>
       <strong>Go-live reset.</strong> This permanently deletes the ticked data so you can start clean after testing.
-      Company settings, NAS, packages, tax items and user accounts are always kept. Take a backup first.</div>
+      Company settings, NAS, packages, tax items and superuser accounts are always kept. Take a backup first.
+      The backup does not include IPDR/NAT logs: once deleted they are gone, and PTA requires one year of them
+      after go-live.</div>
     <form method="post" action="?tab=cleanup" class="panel-card"
           onsubmit="return confirm('Permanently delete the selected data? This cannot be undone.')">{% csrf_token %}
       <div class="panel-card-head">What to clear</div>
@@ -252,6 +254,8 @@
         <div class="row g-2 align-items-end mt-2">
           <div class="col-12 col-md-6"><label class="form-label" for="cleanup-confirm">Type CLEAN to confirm</label>
             <input class="form-control" id="cleanup-confirm" name="confirm" autocomplete="off" required pattern="CLEAN"></div>
+          <div class="col-12 col-md-6"><label class="form-label" for="cleanup-confirm-ipdr">Only if IPDR is ticked: type IPDR</label>
+            <input class="form-control" id="cleanup-confirm-ipdr" name="confirm_ipdr" autocomplete="off" pattern="IPDR"></div>
           <div class="col-auto"><button class="btn btn-danger"><i class="bi bi-eraser" aria-hidden="true"></i> Delete selected data</button></div>
         </div>
       </div>
