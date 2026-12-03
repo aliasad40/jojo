@@ -51,3 +51,18 @@ def test_wrong_confirm_keeps_data(client):
     _alert()
     client.post(SETTINGS + "?tab=cleanup", {"categories": ["nms"], "confirm": "nope"})
     assert Alert.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_db_error_shows_message_not_500(client, monkeypatch):
+    from django.db import DatabaseError
+
+    import core.views
+
+    def boom(*a, **k):
+        raise DatabaseError("core_auditlog is append-only")
+
+    monkeypatch.setattr(core.views, "call_command", boom)
+    client.force_login(_user("root", True))
+    resp = client.post(SETTINGS + "?tab=cleanup", {"categories": ["audit"], "confirm": "CLEAN"}, follow=True)
+    assert resp.status_code == 200 and "Cleanup failed, nothing deleted" in resp.content.decode()

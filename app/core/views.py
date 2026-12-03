@@ -14,7 +14,7 @@ from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import ProtectedError, Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -156,7 +156,7 @@ def _run_cleanup(request):
     out = StringIO()
     try:
         call_command("cleanup_data", categories=",".join(cats), yes=True, backup=backup, stdout=out)
-    except CommandError as exc:
+    except (CommandError, DatabaseError) as exc:
         messages.error(request, f"Cleanup failed, nothing deleted: {exc}")
         return redirect(f"{reverse('core:settings')}?tab=cleanup")
     audit(request, "data.cleanup", after={"categories": sorted(cats), "backup": backup})

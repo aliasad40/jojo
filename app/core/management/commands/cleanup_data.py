@@ -6,7 +6,7 @@ settings, NAS, packages, item types, areas/cities, and users.
 """
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.db import connection, transaction
 
 from billing.models import Invoice, Payment
 from compliance.models import ArchiveJob, InspectionReport, RadAcctExport
@@ -67,6 +67,9 @@ class Command(BaseCommand):
 
         counts = {}
         with transaction.atomic():
+            if "audit" in selected and connection.vendor == "postgresql":
+                with connection.cursor() as cur:  # lifts the append-only trigger for this transaction only
+                    cur.execute("SET LOCAL icpanel.audit_purge = 'on'")
             for _, model in steps:
                 if model is Customer:
                     self._delete_kyc_files()
