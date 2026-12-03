@@ -174,8 +174,8 @@ class ServiceForm(forms.ModelForm):
 
     class Meta:
         model = Service
-        fields = ["package", "pppoe_password", "mac_binding", "static_ip", "nas"]
-        labels = {"pppoe_password": "PPPoE password", "mac_binding": "MAC binding", "nas": "Router"}
+        fields = ["package", "pppoe_password", "mac_binding", "static_ip"]
+        labels = {"pppoe_password": "PPPoE password", "mac_binding": "MAC binding"}
         help_texts = {"pppoe_password": "Generated; you may change it.", "mac_binding": "Optional.",
                       "static_ip": "Optional."}
 
@@ -205,7 +205,7 @@ class ServiceForm(forms.ModelForm):
     def draft_data(self):
         """JSON-safe copy of the valid data, fed back as `data=` on later steps."""
         data = self.cleaned_data
-        return {"package": data["package"].pk, "nas": data["nas"].pk, "pppoe_password": data["pppoe_password"],
+        return {"package": data["package"].pk, "pppoe_password": data["pppoe_password"],
                 "mac_binding": data["mac_binding"], "static_ip": data["static_ip"] or ""}
 
 

@@ -18,7 +18,7 @@
             <ul class="dropdown-menu dropdown-menu-end">
               <li><a class="dropdown-item" href="{% url 'radius:nas_secret' nas.pk %}"><i class="bi bi-key" aria-hidden="true"></i> Change RADIUS secret</a></li>
               <li><a class="dropdown-item" href="{% url 'radius:router_script' nas.pk %}"><i class="bi bi-download" aria-hidden="true"></i> MikroTik script</a></li>
-              {% if not nas.in_use %}<li><a class="dropdown-item text-danger" href="{% url 'radius:router_delete' nas.pk %}"><i class="bi bi-trash" aria-hidden="true"></i> Delete</a></li>{% endif %}
+              <li><a class="dropdown-item text-danger" href="{% url 'radius:router_delete' nas.pk %}"><i class="bi bi-trash" aria-hidden="true"></i> Delete</a></li>
             </ul>
           </div>
         </td>

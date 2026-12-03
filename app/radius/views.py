@@ -3,6 +3,7 @@ import string
 
 from django.contrib import messages
 from django.db import transaction
+from django.db.models import Count
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -78,11 +79,11 @@ def online_disconnect(request, pk):
 
 
 def nas_rows():
-    """Every NAS with .in_use (has services, so it cannot be deleted); for radius/_nas_table.html."""
+    """Every NAS with .services (count of services whose fallback is this NAS); for radius/_nas_table.html."""
+    counts = dict(Service.objects.values_list("nas_id").annotate(n=Count("nas_id")))
     routers = list(Nas.objects.all())
-    in_use = set(Service.objects.values_list("nas_id", flat=True).distinct())
     for nas in routers:
-        nas.in_use = nas.pk in in_use
+        nas.services = counts.get(nas.pk, 0)
     return routers
 
 
@@ -113,9 +114,8 @@ def router_edit(request, pk=None):
 @role_required(ADMIN)
 def router_delete(request, pk):
     nas = get_object_or_404(Nas, pk=pk)
-    if Service.objects.filter(nas=nas).exists():
-        messages.error(request, f"NAS {nas.name} has services and cannot be deleted.")
-        return redirect("radius:routers")
+    # Service.nas is SET_NULL, so deleting a NAS never removes customers; it only clears their fallback NAS.
+    services = Service.objects.filter(nas=nas).count()
     if request.method == "POST":
         with transaction.atomic():
             audit(request, "nas.delete", obj=nas, before=_nas_state(nas))
@@ -123,7 +123,7 @@ def router_delete(request, pk):
         _nas_sync(request)
         messages.success(request, f"NAS {nas.name} deleted.")
         return redirect("radius:routers")
-    return render(request, "radius/router_delete.html", {"nas": nas})
+    return render(request, "radius/router_delete.html", {"nas": nas, "services": services})
 
 
 @role_required(ADMIN)

@@ -100,6 +100,15 @@ def test_disconnect_without_session_sends_user_name_to_service_nas(make_customer
 
 
 @pytest.mark.django_db
+def test_disconnect_broadcasts_when_no_fallback_nas(make_customer, run, nas):
+    service = make_customer().service
+    service.nas = None  # NAS-agnostic customer: no open session and no fallback
+    service.save(update_fields=["nas"])
+    assert disconnect(service) is True  # User-Name disconnect sent to every active NAS
+    assert run.call_args.args[0][8:] == [f"{nas.ip}:3799", "disconnect"]
+
+
+@pytest.mark.django_db
 def test_change_rate_falls_back_to_disconnect(make_customer, run):
     service = make_customer().service
     session(service.pppoe_username)
@@ -273,12 +282,14 @@ def test_router_screens(login, run, make_customer, nas):
     assert b"primary-ntp=" in script.content
     assert AuditLog.objects.filter(action="nas.script_download").exists()
 
-    make_customer()  # uses router core1
+    c = make_customer()  # its service's fallback NAS is `nas`
     client.post(reverse("radius:router_delete", args=[nas.pk]))
-    assert Nas.objects.filter(pk=nas.pk).exists()
+    assert not Nas.objects.filter(pk=nas.pk).exists()  # SET_NULL: deletable even with services
+    c.service.refresh_from_db()
+    assert c.service.nas_id is None  # customer kept, only the fallback NAS cleared
     client.post(reverse("radius:router_delete", args=[edge.pk]))
     assert not Nas.objects.filter(pk=edge.pk).exists()
-    assert AuditLog.objects.filter(action="nas.delete").exists()
+    assert AuditLog.objects.filter(action="nas.delete").count() == 2
 
 
 @pytest.mark.django_db

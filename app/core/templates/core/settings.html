@@ -211,6 +211,31 @@
         </form>
       </div>
     </div>
+  {% elif tab == "cleanup" %}
+    <div class="alert alert-danger"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i>
+      <strong>Go-live reset.</strong> This permanently deletes the ticked data so you can start clean after testing.
+      Company settings, NAS, packages, tax items and user accounts are always kept. Take a backup first.</div>
+    <form method="post" action="?tab=cleanup" class="panel-card"
+          onsubmit="return confirm('Permanently delete the selected data? This cannot be undone.')">{% csrf_token %}
+      <div class="panel-card-head">What to clear</div>
+      <div class="panel-card-body">
+        {% for key, label in cleanup_categories %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="categories" value="{{ key }}" id="cat-{{ key }}">
+          <label class="form-check-label" for="cat-{{ key }}">{{ label }}</label>
+        </div>
+        {% endfor %}
+        <div class="form-check mt-3 pt-3 border-top">
+          <input class="form-check-input" type="checkbox" name="backup" value="1" id="cleanup-backup" checked>
+          <label class="form-check-label" for="cleanup-backup">Take an encrypted backup first (recommended)</label>
+        </div>
+        <div class="row g-2 align-items-end mt-2">
+          <div class="col-12 col-md-6"><label class="form-label" for="cleanup-confirm">Type CLEAN to confirm</label>
+            <input class="form-control" id="cleanup-confirm" name="confirm" autocomplete="off" required pattern="CLEAN"></div>
+          <div class="col-auto"><button class="btn btn-danger"><i class="bi bi-eraser" aria-hidden="true"></i> Delete selected data</button></div>
+        </div>
+      </div>
+    </form>
   {% endif %}
   </div>
 </div>

@@ -224,7 +224,9 @@ class Service(models.Model):
     package = models.ForeignKey(Package, on_delete=models.PROTECT)
     mac_binding = models.CharField(max_length=17, blank=True)
     static_ip = models.GenericIPAddressField(protocol="IPv4", null=True, blank=True, unique=True)
-    nas = models.ForeignKey("radius.Nas", on_delete=models.PROTECT)
+    # A subscriber can connect through any NAS (the real one comes from RADIUS accounting), so this is only an
+    # optional fallback for an offline disconnect; SET_NULL lets a NAS be deleted without touching customers.
+    nas = models.ForeignKey("radius.Nas", null=True, blank=True, on_delete=models.SET_NULL)
     activated_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     status = models.CharField(max_length=10, choices=STATUS, default=STATUS_DISABLED, db_index=True)

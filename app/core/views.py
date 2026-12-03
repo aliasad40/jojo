@@ -3,6 +3,7 @@ import os
 import re
 import secrets
 from datetime import UTC, date, datetime, timedelta
+from io import StringIO
 from pathlib import Path
 
 from django.conf import settings
@@ -10,6 +11,8 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import ProtectedError, Q
@@ -40,6 +43,7 @@ from core.forms import (
     UserEditForm,
     UserPasswordForm,
 )
+from core.management.commands.cleanup_data import CATEGORIES, CATEGORY_LABELS
 from core.models import THEMES, AuditLog, SiteSettings, StaffProfile
 from core.roles import ADMIN, ALL_ROLES, has_role, role_required
 from core.utils import SERVICES, client_ip, run_nas_sync, service_control, service_states
@@ -74,6 +78,7 @@ TAB_ICONS = {
     "offsite": "bi-cloud-arrow-up",
     "backup": "bi-database-check",
     "system": "bi-hdd-rack",
+    "cleanup": "bi-eraser",
 }
 SETTINGS_FORMS = {
     "company": CompanyForm,
@@ -124,14 +129,43 @@ def backup_status():
     return {"last_backup": newest, "last_offsite": _mtime(OFFSITE_STAMP), "key_present": key_present}
 
 
+def _run_cleanup(request):
+    """Superuser-gated (the tab is only reachable by superusers); runs the cleanup_data command."""
+    if request.POST.get("confirm") != "CLEAN":
+        messages.error(request, "Type CLEAN to confirm. Nothing was deleted.")
+        return redirect(f"{reverse('core:settings')}?tab=cleanup")
+    cats = [c for c in request.POST.getlist("categories") if c in CATEGORIES]
+    if not cats:
+        messages.error(request, "Select at least one category to clear.")
+        return redirect(f"{reverse('core:settings')}?tab=cleanup")
+    backup = bool(request.POST.get("backup"))
+    out = StringIO()
+    try:
+        call_command("cleanup_data", categories=",".join(cats), yes=True, backup=backup, stdout=out)
+    except CommandError as exc:
+        messages.error(request, f"Cleanup failed, nothing deleted: {exc}")
+        return redirect(f"{reverse('core:settings')}?tab=cleanup")
+    audit(request, "data.cleanup", after={"categories": sorted(cats), "backup": backup})
+    lines = out.getvalue().strip().splitlines()
+    messages.success(request, lines[-1] if lines else "Cleanup complete.")
+    return redirect(f"{reverse('core:settings')}?tab=cleanup")
+
+
 @role_required(ADMIN)
 def settings_view(request):
+    # Go-live cleanup wipes data, so it is superuser-only and hidden from other admins.
+    visible = list(TABS) + ([("cleanup", "Go-live cleanup")] if request.user.is_superuser else [])
     tab = request.GET.get("tab", "company")
-    if tab not in dict(TABS):
+    if tab not in dict(visible):
         tab = "company"
     site = SiteSettings.load()
-    tabs = [(key, label, TAB_ICONS[key]) for key, label in TABS]
-    ctx = {"tabs": tabs, "tab": tab, "tab_label": dict(TABS)[tab], "site_obj": site}
+    tabs = [(key, label, TAB_ICONS[key]) for key, label in visible]
+    ctx = {"tabs": tabs, "tab": tab, "tab_label": dict(visible)[tab], "site_obj": site}
+    if tab == "cleanup":
+        if request.method == "POST":
+            return _run_cleanup(request)
+        ctx["cleanup_categories"] = [(key, CATEGORY_LABELS[key]) for key in CATEGORIES]
+        return render(request, "core/settings.html", ctx)
     form_class = SETTINGS_FORMS.get(tab)
     if form_class:
         kwargs = {"client_ip": client_ip(request)} if tab == "offsite" else {}

@@ -62,6 +62,8 @@ def _run_radclient(target, packet, secret, attributes):
 
 def _radclient(nas, packet, attributes):
     """Send one CoA/Disconnect packet. True only when the router answers with an ACK."""
+    if nas is None:  # online session on a NAS we do not know, and no fallback: nothing to send to
+        return False
     try:
         result = _run_radclient(f"{nas.ip}:{COA_PORT}", packet, nas.radius_secret, attributes)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -75,10 +77,12 @@ def _radclient(nas, packet, attributes):
 
 
 def _targets(service):
-    """(nas, attributes) per open session; User-Name only to service.nas when there is no open row."""
+    """(nas, attributes) per open session. With no open row we cannot know the NAS, so we send a User-Name
+    disconnect to the service's fallback NAS if set, else to every active NAS (customers are NAS-agnostic)."""
     rows = list(RadAcct.objects.filter(username=service.pppoe_username, acctstoptime__isnull=True))
     if not rows:
-        return [(service.nas, [("User-Name", service.pppoe_username)])]
+        fallbacks = [service.nas] if service.nas else list(Nas.objects.filter(is_active=True))
+        return [(nas, [("User-Name", service.pppoe_username)]) for nas in fallbacks]
     return [(_nas_for(row, service.nas), _session_attrs(row)) for row in rows]
 
 

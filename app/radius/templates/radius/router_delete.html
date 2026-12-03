@@ -8,6 +8,7 @@
   <form method="post" class="panel-card"><div class="panel-card-body">{% csrf_token %}
     <p class="mb-2"><i class="bi bi-exclamation-triangle text-danger" aria-hidden="true"></i> Delete <strong>{{ nas.name }}</strong> (<span class="mono">{{ nas.ip }}</span>)?</p>
     <p class="text-body-secondary mb-0">FreeRADIUS and the firewall stop accepting this NAS after the delete.</p>
+    {% if services %}<p class="small text-body-secondary mt-2 mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ services }} customer(s) have this as their fallback NAS. They keep working — only the fallback is cleared.</p>{% endif %}
     <div class="form-actions">
       <a class="btn btn-light" href="{% url 'radius:routers' %}">Cancel</a>
       <button class="btn btn-danger"><i class="bi bi-trash" aria-hidden="true"></i> Delete</button>
