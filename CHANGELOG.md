@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-03
+
+### Fixed
+- After an update the "new version available" banner and Update now button disappear at once instead of
+  lingering until the next hourly check; Update now no longer re-applies the installed version.
+
 ## [1.0.1] - 2026-12-03
 
 ### Fixed
