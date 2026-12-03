@@ -59,3 +59,18 @@ def test_login_banner_for_admin(client):
                     return_value={"available": True, "latest": "1.1.0", "current": "1.0.0"}):
         r = client.get(SETTINGS + "?tab=company")
     assert b"New version" in r.content and b"1.1.0" in r.content
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("latest, shown", [("9.9.9", "New version 9.9.9 available"),
+                                           (None, "No release found on GitHub")])
+def test_check_now_button(client, monkeypatch, settings, tmp_path, latest, shown):
+    import core.updater
+
+    settings.ICPANEL_STATE_DIR = tmp_path
+
+    monkeypatch.setattr(core.updater, "fetch_latest",
+                        lambda timeout=10: latest and {"version": latest, "notes": "", "url": ""})
+    _admin(client)
+    resp = client.post(reverse("core:update_check"), follow=True)
+    assert shown in resp.content.decode()

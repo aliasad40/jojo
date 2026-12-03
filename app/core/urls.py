@@ -13,6 +13,7 @@ urlpatterns = [
     path("settings/system/reboot/", views.system_reboot, name="system_reboot"),
     path("settings/system/cancel-reboot/", views.system_cancel_reboot, name="system_cancel_reboot"),
     path("settings/system/update/", views.update_now, name="update_now"),
+    path("settings/system/check-update/", views.update_check, name="update_check"),
     path("settings/system/auto-update/", views.update_auto, name="update_auto"),
     path("settings/backup/now/", views.backup_now, name="backup_now"),
     path("settings/backup/restore/", views.backup_restore, name="backup_restore"),

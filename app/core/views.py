@@ -25,6 +25,7 @@ from django.views.decorators.http import require_POST
 
 from billing.models import InvoiceItemType
 from compliance.models import PortAppMap
+from core import updater
 from core.audit import audit, snapshot
 from core.forms import (
     UPLOADED,
@@ -280,6 +281,20 @@ def update_now(request):
         return redirect(reverse("core:settings") + SYSTEM_TAB)
     return _system_action(request, "system.update", ["self-update", version], {"version": version},
                           f"Update to {version} started; the panel will back up and restart shortly.")
+
+
+@role_required(ADMIN)
+@require_POST
+def update_check(request):
+    """The hourly check, run now: refreshes the status the System tab and login banner read."""
+    status = updater.check()
+    if status["available"]:
+        messages.info(request, f"New version {status['latest']} available.")
+    elif status["latest"]:
+        messages.success(request, f"You are on the latest version ({status['current']}).")
+    else:
+        messages.warning(request, "No release found on GitHub (none published yet, or GitHub unreachable).")
+    return redirect(reverse("core:settings") + SYSTEM_TAB)
 
 
 @role_required(ADMIN)

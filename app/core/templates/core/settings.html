@@ -198,6 +198,9 @@
         {% else %}
           <p class="page-sub m-0 mt-1">You are on the latest version.</p>
         {% endif %}
+        <form method="post" action="{% url 'core:update_check' %}" class="mt-2">{% csrf_token %}
+          <button class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Check for updates</button>
+        </form>
         <form method="post" action="{% url 'core:update_auto' %}" class="form-check form-switch mt-3">{% csrf_token %}
           <input type="checkbox" class="form-check-input" id="auto_update" name="auto_update" {% if site_obj.auto_update %}checked{% endif %} onchange="this.form.submit()">
           <label class="form-check-label" for="auto_update">Apply updates automatically (hourly check). Off: notify only.</label>
