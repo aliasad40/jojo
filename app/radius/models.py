@@ -109,6 +109,11 @@ class RadPostAuth(models.Model):
     reply = models.CharField(max_length=32)
     authdate = models.DateTimeField(db_index=True)
     class_attr = models.CharField(max_length=253, db_column="class", blank=True, default="")
+    # Written by FreeRADIUS post-auth (deploy/freeradius/queries.conf); values arrive =XX-escaped.
+    reason = models.CharField(max_length=253, blank=True, default="", db_default="")
+    auth_type = models.CharField(max_length=32, blank=True, default="", db_default="")
+    mac = models.CharField(max_length=64, blank=True, default="", db_default="")
+    nas_ip = models.CharField(max_length=45, blank=True, default="", db_default="")
 
     class Meta:
         db_table = "radpostauth"

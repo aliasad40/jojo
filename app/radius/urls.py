@@ -8,6 +8,7 @@ app_name = "radius"
 urlpatterns = [
     path("online/", views.online, name="online"),
     path("online/<int:pk>/disconnect/", views.online_disconnect, name="online_disconnect"),
+    path("attempts/", views.login_attempts, name="attempts"),
     path("nas/", views.router_list, name="routers"),
     path("nas/add/", views.router_edit, name="router_create"),
     path("nas/<int:pk>/", views.router_edit, name="router_edit"),

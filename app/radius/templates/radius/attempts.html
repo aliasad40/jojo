@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Login Attempts{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title"><i class="bi bi-key" aria-hidden="true"></i> Login Attempts</h1>
+    <p class="page-sub">Every PPPoE login the routers sent to RADIUS, newest first, kept 90 days. The typed password
+      is shown only for PAP logins; CHAP and MS-CHAP never send it.</p>
+  </div>
+</div>
+<form method="get" class="filter-bar" role="search" aria-label="Filter login attempts">
+  <div><label class="form-label" for="f-user">Username</label><input class="form-control" id="f-user" name="user" value="{{ f.user }}" placeholder="e.g. jn.lhr.0004"></div>
+  <div><label class="form-label" for="f-result">Result</label>
+    <select class="form-select" id="f-result" name="result">
+      <option value="">All</option>
+      <option value="reject"{% if f.result == "reject" %} selected{% endif %}>Rejected</option>
+      <option value="accept"{% if f.result == "accept" %} selected{% endif %}>Accepted</option>
+    </select></div>
+  <div><label class="form-label" for="f-days">Period</label>
+    <select class="form-select" id="f-days" name="days">
+      {% for key, label in day_choices.items %}<option value="{{ key }}"{% if key == days %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <div class="filter-actions">
+    <button class="btn btn-primary"><i class="bi bi-funnel" aria-hidden="true"></i> Filter</button>
+    <a class="btn btn-light" href="{% url 'radius:attempts' %}">Reset</a>
+  </div>
+</form>
+<div class="table-card">
+  <table class="table table-hover align-middle mb-0 table-mobile">
+    <thead><tr><th>Time</th><th>Username</th><th>Customer</th><th>Password tried</th><th>Result</th><th>Reason</th><th>MAC</th><th>Router</th></tr></thead>
+    <tbody>{% for row in page %}
+    <tr>
+      <td data-label="Time" class="text-nowrap">{{ row.authdate|date:"d-m-Y H:i:s" }}</td>
+      <td data-label="Username" class="mono">{{ row.username }}</td>
+      <td data-label="Customer">{% if row.service %}<a href="{% url 'customers:profile' row.service.customer_id %}">{{ row.service.customer }}</a>{% else %}-{% endif %}</td>
+      <td data-label="Password tried" class="mono">{% if row.password %}{{ row.password }}{% elif row.auth_type %}<span class="text-body-secondary small">{{ row.auth_type }}, not sent</span>{% else %}-{% endif %}</td>
+      <td data-label="Result">{% if row.reply == "Access-Accept" %}<span class="badge-status status-active">Accepted</span>{% else %}<span class="badge-status status-critical">Rejected</span>{% endif %}</td>
+      <td data-label="Reason">{{ row.why|default:"-" }}</td>
+      <td data-label="MAC" class="mono small">{{ row.mac|default:"-" }}</td>
+      <td data-label="Router">{{ row.router|default:"-" }}</td>
+    </tr>
+    {% empty %}<tr><td colspan="8"><div class="empty-state"><i class="bi bi-key" aria-hidden="true"></i><p>No login attempts match these filters.</p></div></td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% include "core/_pager.html" %}
+{% endblock %}

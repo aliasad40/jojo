@@ -1,7 +1,10 @@
+import re
 import secrets
 import string
+from datetime import timedelta
 
 from django.contrib import messages
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count
 from django.http import HttpResponse
@@ -17,7 +20,7 @@ from core.utils import run_nas_sync
 from customers.models import Service
 from nms import collector
 from radius.forms import NasForm
-from radius.models import Nas, RadAcct
+from radius.models import Nas, RadAcct, RadCheck, RadPostAuth
 from radius.services import SELFTEST_USER, disconnect_session, render_mikrotik_script, secret_matches
 
 
@@ -73,6 +76,63 @@ def online_disconnect(request, pk):
     else:
         messages.warning(request, f"Disconnect sent for {row.username}, but the router did not confirm it.")
     return redirect("radius:online")
+
+
+# ---- Login attempts ----
+
+ATTEMPT_DAYS = {"1": "Last 24 hours", "7": "Last 7 days", "30": "Last 30 days", "90": "Last 90 days"}
+_SQL_ESCAPE = re.compile(rb"=([0-9A-F]{2})")
+
+
+def _unescape(value):
+    """rlm_sql stores unsafe characters as =XX (one per UTF-8 byte); turn them back for display."""
+    raw = _SQL_ESCAPE.sub(lambda m: bytes([int(m.group(1), 16)]), value.encode())
+    return raw.decode("utf-8", "replace")
+
+
+def _attempt_reason(row, service, known):
+    if row.reply == "Access-Accept":
+        return ""
+    reason = row.reason.lower()
+    if not known:
+        return "User not found"
+    if row.auth_type == "Reject":
+        return "Account not active (suspended, expired or closed)"
+    if "multiple logins" in reason or "simultaneous" in reason:
+        return "Already connected (one session allowed)"
+    if service and service.mac_binding and row.mac and row.mac.upper() != service.mac_binding.upper():
+        return "MAC does not match the binding"
+    if re.search(r"incorrect|does not match|comparison failed|wrong", reason):
+        return "Wrong password"
+    return row.reason or "Rejected"
+
+
+@role_required(OPERATOR)
+def login_attempts(request):
+    g = request.GET
+    days = g.get("days") if g.get("days") in ATTEMPT_DAYS else "1"
+    rows = RadPostAuth.objects.exclude(username=SELFTEST_USER).filter(
+        authdate__gte=timezone.now() - timedelta(days=int(days))).order_by("-authdate", "-id")
+    if user := g.get("user", "").strip():
+        rows = rows.filter(username__icontains=user)
+    if g.get("result") in ("accept", "reject"):
+        rows = rows.filter(reply="Access-Accept" if g["result"] == "accept" else "Access-Reject")
+    page = Paginator(rows, 100).get_page(g.get("page"))
+    names = {r.username for r in page}
+    services = {s.pppoe_username: s for s in
+                Service.objects.filter(pppoe_username__in=names).select_related("customer")}
+    known = set(RadCheck.objects.filter(username__in=names).values_list("username", flat=True))
+    routers = dict(Nas.objects.values_list("ip", "name"))
+    for row in page:
+        row.reason, row.mac = _unescape(row.reason), _unescape(row.mac)
+        row.password = _unescape(row.passwd)
+        row.service = services.get(row.username)
+        row.why = _attempt_reason(row, row.service, row.username in known)
+        row.router = routers.get(row.nas_ip, row.nas_ip)
+    query = g.copy()
+    query.pop("page", None)
+    return render(request, "radius/attempts.html", {"page": page, "f": g, "days": days,
+                                                    "day_choices": ATTEMPT_DAYS, "query": query.urlencode()})
 
 
 # ---- NAS (Admin; also shown in Settings > NAS) ----

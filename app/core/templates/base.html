@@ -26,6 +26,7 @@
       <a class="nav-link {% if url == 'dashboard' %}active{% endif %}" href="{% url 'nms:dashboard' %}"><i class="bi bi-speedometer2" aria-hidden="true"></i><span>Dashboard</span></a>
       {% if u_customers and is_operator or u_customers and is_compliance %}<a class="nav-link {% if ns == 'customers' and url != 'packages' %}active{% endif %}" href="{{ u_customers }}"><i class="bi bi-people" aria-hidden="true"></i><span>Customers</span></a>{% endif %}
       {% if is_operator and u_online %}<a class="nav-link {% if url == 'online' %}active{% endif %}" href="{{ u_online }}"><i class="bi bi-wifi" aria-hidden="true"></i><span>Online Users</span></a>{% endif %}
+      {% url 'radius:attempts' as u_attempts %}{% if is_operator and u_attempts %}<a class="nav-link {% if url == 'attempts' %}active{% endif %}" href="{{ u_attempts }}"><i class="bi bi-key" aria-hidden="true"></i><span>Login Attempts</span></a>{% endif %}
       {% if is_operator and u_helpdesk %}<a class="nav-link {% if ns == 'helpdesk' %}active{% endif %}" href="{{ u_helpdesk }}"><i class="bi bi-headset" aria-hidden="true"></i><span>Helpdesk</span></a>{% endif %}
 
       {% if is_operator and u_billing or is_operator and u_finance %}<div class="nav-group">Money</div>{% endif %}
@@ -37,7 +38,7 @@
 
       {% if is_operator and u_nms %}<div class="nav-group">Network</div>
       <a class="nav-link {% if ns == 'nms' and url != 'dashboard' %}active{% endif %}" href="{{ u_nms }}"><i class="bi bi-hdd-network" aria-hidden="true"></i><span>NMS</span></a>{% endif %}
-      {% if is_admin %}<a class="nav-link {% if ns == 'radius' and url != 'online' %}active{% endif %}" href="{% url 'radius:routers' %}"><i class="bi bi-router" aria-hidden="true"></i><span>NAS</span></a>{% endif %}
+      {% if is_admin %}<a class="nav-link {% if ns == 'radius' and url != 'online' and url != 'attempts' %}active{% endif %}" href="{% url 'radius:routers' %}"><i class="bi bi-router" aria-hidden="true"></i><span>NAS</span></a>{% endif %}
 
       {% if is_admin %}<div class="nav-group">Admin</div>
       {% if u_packages %}<a class="nav-link {% if url == 'packages' %}active{% endif %}" href="{{ u_packages }}"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Packages</span></a>{% endif %}
