@@ -58,7 +58,7 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: >-
-          sudo journalctl --no-pager -n 300 -u freeradius -u icpanel-web -u icpanel-nms -u icpanel-nfcapd -u nginx
+          sudo journalctl --no-pager -n 300 -u freeradius -u icpanel-web -u icpanel-nms -u nginx
           -u redis-server -u network-log-server-receiver -u network-log-server-worker
 
   install-default:
@@ -72,9 +72,6 @@ jobs:
       - name: install.sh (defaults, no prompts, no router)
         # Hosted runners have less than the 40 GB free disk the preflight asks for.
         run: sudo ICPANEL_MIN_DISK_GB=10 ./install.sh < /dev/null
-
-      - name: nfcapd is disabled while no router exists
-        run: "! systemctl is-enabled --quiet icpanel-nfcapd.service"
 
       - name: Update run (installer/update.sh -> install.sh --update)
         run: sudo bash installer/update.sh

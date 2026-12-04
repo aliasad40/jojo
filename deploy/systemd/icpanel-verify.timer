@@ -1,0 +1,11 @@
+# Managed by icpanel install.sh.
+[Unit]
+Description=icpanel integrity manifest verification (daily 05:00) (timer)
+
+[Timer]
+OnCalendar=*-*-* 05:00:00
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

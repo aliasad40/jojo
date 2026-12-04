@@ -9,8 +9,11 @@ step_network() {
   if [[ ${line} == *" dynamic "* ]]; then
     warn "${CFG[SERVER_IP]} comes from DHCP. Make it static in netplan: routers send RADIUS, syslog and flows to it."
   fi
+  local routers
+  routers=$(db_query "SELECT count(*) FROM radius_nas WHERE is_active" 2> /dev/null || echo 0)
   if [[ -z ${CFG[ROUTER_IP]} ]]; then
-    log "No router yet: add it later in Settings > Routers"
+    # The install answer is never updated; the panel's router table is the current state.
+    (( routers > 0 )) || log "No router yet: add it later in Settings > Routers"
   elif ping -c 2 -W 2 "${CFG[ROUTER_IP]}" > /dev/null 2>&1; then
     log "Router ${CFG[ROUTER_IP]} answers ping"
   else

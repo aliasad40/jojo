@@ -29,6 +29,8 @@ Contents
   customer-versions.json                 every Annex-B snapshot with valid_from / valid_to
   integrity/manifest.log, radacct-*.csv  hash-chained integrity manifest and daily session exports
 
+Times in radacct.csv and integrity/radacct-*.csv are UTC (written with +00:00); Pakistan time (PKT) is UTC+5.
+
 NAT logs (Annex-A) are not in this file: they are in the log server (Alog, ClickHouse) and its monthly
 archive in /var/backups/network-log-server/archive. To attribute a NAT line offline, match its private IP
 to radacct.csv (same nasipaddress, acctstarttime <= line time < acctstoptime) and the username to
@@ -50,11 +52,15 @@ def _add_text(tar, name, write):
         text.detach()
 
 
+def archive_paths(job):
+    """(final, part) file paths. job.pk in the name: two jobs for the same range never share (or expire) a file."""
+    final = Path(settings.ICPANEL_ARCHIVE_DIR) / f"icpanel-archive-{job.date_from}-{job.date_to}-{job.pk}.tar.zst"
+    return final, final.with_name(final.name + ".part")
+
+
 def build_archive(job):
-    out_dir = Path(settings.ICPANEL_ARCHIVE_DIR)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    final = out_dir / f"icpanel-archive-{job.date_from}-{job.date_to}.tar.zst"
-    part = final.with_name(final.name + ".part")
+    Path(settings.ICPANEL_ARCHIVE_DIR).mkdir(parents=True, exist_ok=True)
+    final, part = archive_paths(job)
     days = [job.date_from + timedelta(days=i) for i in range((job.date_to - job.date_from).days + 1)]
     start = datetime.combine(job.date_from, time.min, tzinfo=PKT)
     end = datetime.combine(job.date_to + timedelta(days=1), time.min, tzinfo=PKT)
@@ -81,5 +87,6 @@ def build_archive(job):
         _add_text(tar, "customer-versions.json", lambda fh: json.dump(versions, fh, default=str, indent=1))
         _add_text(tar, "README.txt", lambda fh: fh.write(README.format(
             date_from=job.date_from, date_to=job.date_to, created=timezone.localtime().strftime("%Y-%m-%d %H:%M"))))
+    os.chmod(part, 0o640)  # nginx (group of the archive dir) sends downloads via X-Accel-Redirect
     os.replace(part, final)
     return final

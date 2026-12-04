@@ -45,9 +45,9 @@
       <td data-label="Description">{{ line.description }}</td>
       <td data-label="Qty" class="text-end">{{ line.qty|floatformat:"-2" }}</td>
       <td data-label="Base" class="text-end">{{ line.base|floatformat:"2g" }}</td>
-      <td data-label="Prov. tax" class="text-end">{{ line.prov_tax|floatformat:"2g" }}</td>
-      <td data-label="GST" class="text-end">{{ line.gst|floatformat:"2g" }}</td>
-      <td data-label="Adv. tax" class="text-end">{{ line.adv_tax|floatformat:"2g" }}</td>
+      <td data-label="Prov. tax" class="text-end">{{ line.prov_tax|floatformat:"2g" }} <small class="text-muted">@ {{ line.prov_percent }}%</small></td>
+      <td data-label="GST" class="text-end">{{ line.gst|floatformat:"2g" }} <small class="text-muted">@ {{ line.gst_percent }}%</small></td>
+      <td data-label="Adv. tax" class="text-end">{{ line.adv_tax|floatformat:"2g" }} <small class="text-muted">@ {{ line.adv_percent }}%</small></td>
       <td data-label="Total" class="text-end">{{ line.line_total|floatformat:"2g" }}</td>
     </tr>
     {% endfor %}

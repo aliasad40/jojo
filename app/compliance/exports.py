@@ -17,6 +17,8 @@ CONTENT_TYPES = {
     "pdf": "application/pdf",
 }
 
+# Timestamps are written as Django gives them: UTC with +00:00 (PKT = UTC+5). The archive README says so; the
+# format stays, because the daily integrity CSVs are already hashed into the manifest.
 RADACCT_FIELDS = [
     "radacctid", "acctsessionid", "acctuniqueid", "username", "nasipaddress", "nasportid", "acctstarttime",
     "acctupdatetime", "acctstoptime", "acctsessiontime", "acctinputoctets", "acctoutputoctets", "calledstationid",

@@ -21,7 +21,7 @@ check_services() {
   for unit in "${units[@]}"; do
     if systemctl is-active --quiet "${unit}"; then pass "service ${unit}"; else fail "service ${unit} is not running"; fi
   done
-  for unit in expiry billing jobs integrity retention backup offsite health; do
+  for unit in expiry billing jobs integrity verify retention backup offsite health; do
     if systemctl is-active --quiet "icpanel-${unit}.timer"; then
       pass "timer icpanel-${unit}"
     else

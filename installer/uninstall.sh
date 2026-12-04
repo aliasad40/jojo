@@ -17,7 +17,7 @@ FORCE_LOSS=0
 
 usage() { printf 'Usage: sudo uninstall.sh [--purge [--i-understand-compliance-loss]]\n'; }
 
-# Archive files are named icpanel-archive-<from>-<to>.tar.zst (app/compliance/archive.py). One must cover
+# Archive files are named icpanel-archive-<from>-<to>[-<job>].tar.zst (app/compliance/archive.py). One must cover
 # from (today - 400 days, or the install date if later) up to yesterday.
 covering_archive() {
   local need_from need_to installed f name
@@ -28,7 +28,7 @@ covering_archive() {
   for f in "${ARCHIVE_DIR}"/icpanel-archive-*.tar.zst; do
     [[ -f ${f} ]] || continue
     name=${f##*/}
-    [[ ${name} =~ ^icpanel-archive-([0-9]{4}-[0-9]{2}-[0-9]{2})-([0-9]{4}-[0-9]{2}-[0-9]{2})\.tar\.zst$ ]] || continue
+    [[ ${name} =~ ^icpanel-archive-([0-9]{4}-[0-9]{2}-[0-9]{2})-([0-9]{4}-[0-9]{2}-[0-9]{2})(-[0-9]+)?\.tar\.zst$ ]] || continue
     if [[ ! ${BASH_REMATCH[1]} > ${need_from} && ! ${BASH_REMATCH[2]} < ${need_to} ]]; then
       printf '%s\n' "${f}"
       return 0

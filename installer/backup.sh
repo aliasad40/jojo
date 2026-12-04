@@ -15,9 +15,20 @@ WORK=""
 
 cleanup() { [[ -z ${WORK} ]] || rm -rf "${WORK}"; }
 
+# The work dir holds the plaintext dump and the encrypted copy at once: refuse below ~2x the database size
+# (pg_dump -Fc compresses, so this is a safe upper bound) instead of filling the disk the database lives on.
+check_free_space() {
+  local db_bytes free_kb need_mb
+  db_bytes=$(db_query "SELECT pg_database_size(current_database())")
+  free_kb=$(df -Pk "${BACKUP_DIR}" | awk 'NR == 2 {print $4}')
+  need_mb=$((db_bytes * 2 / 1048576 + 1))
+  (( free_kb / 1024 >= need_mb ))     || die "Not enough free space in ${BACKUP_DIR}: $((free_kb / 1024)) MiB free, about ${need_mb} MiB needed (2x the database). Free disk space or delete old backups there."
+}
+
 main() {
   [[ ${EUID} -eq 0 ]] || die "Run as root"
   [[ -s ${BACKUP_PUB} ]] || die "${BACKUP_PUB} missing; re-run install.sh"
+  check_free_space
   umask 077
   local out
   out="${BACKUP_DIR}/icpanel-$(date +%Y%m%d-%H%M).tar.age"

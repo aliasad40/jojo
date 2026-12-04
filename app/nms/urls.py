@@ -12,5 +12,6 @@ urlpatterns = [
     path("nms/traffic/<int:pk>/", views.traffic_view, name="traffic"),
     path("nms/traffic/<int:pk>/remove/", views.traffic_remove, name="traffic_remove"),
     path("nms/alerts/<int:pk>/ack/", views.acknowledge, name="acknowledge"),
+    path("nms/alerts/<int:pk>/resolve/", views.resolve, name="resolve"),
     path("nms/discord-test/", views.discord_test, name="discord_test"),
 ]

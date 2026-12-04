@@ -11,12 +11,15 @@ from helpdesk.models import Ticket
 from helpdesk.services import STATUS_LABELS, TRANSITIONS
 
 
-def staff_users():
-    """Active users who can work tickets (Admin or Operator)."""
+def staff_users(include=None):
+    """Active users who can work tickets (Admin or Operator), plus user pk `include` (the current assignee, even if
+    deactivated or role-less, so saving the ticket form does not silently unassign it)."""
+    staff = Q(is_active=True) & (Q(is_superuser=True) | Q(groups__name__in=[ADMIN, OPERATOR]))
+    if include:
+        staff |= Q(pk=include)
     return (
         get_user_model()
-        .objects.filter(is_active=True)
-        .filter(Q(is_superuser=True) | Q(groups__name__in=[ADMIN, OPERATOR]))
+        .objects.filter(staff)
         .distinct()
         .select_related("staff")
         .order_by("username")
@@ -80,7 +83,7 @@ class TicketUpdateForm(BootstrapMixin, forms.Form):
         self.ticket = ticket
         next_statuses = [(s, STATUS_LABELS[s]) for s in TRANSITIONS[ticket.status]]
         self.fields["status"].choices = [("", "No change"), *next_statuses]
-        self.fields["assigned_to"].queryset = staff_users()
+        self.fields["assigned_to"].queryset = staff_users(include=ticket.assigned_to_id)
         self.fields["assigned_to"].initial = ticket.assigned_to_id
 
     def clean(self):

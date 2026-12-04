@@ -273,6 +273,23 @@ def system_reboot(request):
                           "Server reboot scheduled in 1 minute. Use Cancel reboot to stop it.")
 
 
+def _update_refused(request, out):
+    """Show the helper's "already running" (exit 75) and "not newer" (exit 65) refusals as plain notices.
+    Returns False for any other error, which the caller shows as an error."""
+    detail = out.rpartition("icpanel-service-control: ")[2].strip()
+    if "failed (75)" in out and "update is already running" in out:
+        try:  # selfupdate.sh writes "<state> <progress message>"
+            progress = settings.ICPANEL_UPDATE_STATE.read_text(encoding="utf-8").partition(" ")[2].strip()[:200]
+        except OSError:
+            progress = ""
+        messages.info(request, "An update is already running" + (f": {progress}." if progress else "."))
+    elif "failed (65)" in out:
+        messages.info(request, detail[:1].upper() + detail[1:] + ".")
+    else:
+        return False
+    return True
+
+
 @role_required(ADMIN)
 @require_POST
 def update_now(request):
@@ -281,8 +298,13 @@ def update_now(request):
     if not status.get("available"):
         messages.error(request, "No update available to apply.")
         return redirect(reverse("core:settings") + SYSTEM_TAB)
-    return _system_action(request, "system.update", ["self-update", version], {"version": version},
-                          f"Update to {version} started; the panel will back up and restart shortly.")
+    ok, out = service_control("self-update", version)
+    audit(request, "system.update", after={"version": version, "ok": ok, **({} if ok else {"error": out})})
+    if ok:
+        messages.success(request, f"Update to {version} started; the panel will back up and restart shortly.")
+    elif not _update_refused(request, out):
+        messages.error(request, out)
+    return redirect(reverse("core:settings") + SYSTEM_TAB)
 
 
 @role_required(ADMIN)
@@ -290,6 +312,8 @@ def update_now(request):
 def update_check(request):
     """The hourly check, run now: refreshes the status the System tab and login banner read."""
     status = updater.check()
+    if status.get("apply_triggered") is False and _update_refused(request, status.get("apply_message", "")):
+        return redirect(reverse("core:settings") + SYSTEM_TAB)  # auto-update is on and the helper refused
     if status["available"]:
         messages.info(request, f"New version {status['latest']} available.")
     elif status["latest"]:

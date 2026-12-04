@@ -11,6 +11,7 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 from django.utils import timezone
 
+from core.middleware import activate_site_timezone
 from core.models import SiteSettings
 from nms import collector, notify, rules, traffic
 from nms.alerts import resolve_alert
@@ -60,6 +61,7 @@ def run_cycle(state):
     """One poll cycle. `state` keeps the time of the last RADIUS self-test between cycles."""
     close_old_connections()
     site = SiteSettings.load()
+    activate_site_timezone(site.timezone)  # alert texts, notifications and daily traffic buckets use the panel zone
     now = time.monotonic()
     with_radius = now - state.get("radius_at", -RADIUS_EVERY) >= RADIUS_EVERY
     if with_radius:

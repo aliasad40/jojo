@@ -196,14 +196,19 @@ save_answers() {
   mv -f "${tmp}" "${ANSWERS_FILE}"
 }
 
-# Lockout guard: warn when this SSH session's address is outside the allow-list.
+# Lockout guard: warn when this SSH session's address is outside the allow-list. Reads the list from Settings
+# (what icpanel-nas-sync just applied), not the install answer, which a panel edit may have replaced since.
 check_allow_list_lockout() {
-  local client
-  [[ -n ${CFG[ADMIN_ALLOW_LIST]} ]] || return 0
+  local client raw entry
+  local -a nets=()
   client=$(who -m 2> /dev/null | sed -n 's/.*(\([0-9.]*\)).*/\1/p')
   valid_ipv4 "${client:-x}" || return 0
-  local -a nets
-  IFS=, read -ra nets <<< "${CFG[ADMIN_ALLOW_LIST]}"
+  raw=$(db_query "SELECT admin_allow_list FROM core_sitesettings ORDER BY id LIMIT 1" 2> /dev/null || true)
+  while IFS= read -r entry; do
+    entry=${entry//[[:space:]]/}
+    if valid_cidr4 "${entry}"; then nets+=("${entry}"); fi  # same filter as icpanel-nas-sync
+  done <<< "${raw//,/$'\n'}"
+  (( ${#nets[@]} )) || return 0
   if python3 -I -c 'import ipaddress, sys
 ip = ipaddress.ip_address(sys.argv[1])
 sys.exit(0 if any(ip in ipaddress.ip_network(n, strict=False) for n in sys.argv[2:]) else 1)' "${client}" "${nets[@]}"; then
@@ -213,6 +218,6 @@ sys.exit(0 if any(ip in ipaddress.ip_network(n, strict=False) for n in sys.argv[
   if [[ -t 0 ]]; then
     local answer
     read -r -p "Continue anyway? Type yes: " answer
-    [[ ${answer} == yes ]] || die "Aborted; fix ADMIN_ALLOW_LIST"
+    [[ ${answer} == yes ]] || die "Aborted; fix the allow-list in Settings (or psql core_sitesettings.admin_allow_list)"
   fi
 }

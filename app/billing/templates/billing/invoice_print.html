@@ -141,9 +141,9 @@
     <tr>
       <td class="wrap">{{ line.description }}{% if line.qty != 1 %} &times; {{ line.qty|floatformat:"-2" }}{% endif %}{% if line.item_type.code == 'PKG' and invoice.period_from %}<span class="sub">{{ invoice.period_from|date:"d-m-Y H:i" }} to {{ invoice.period_to|date:"d-m-Y H:i" }}</span>{% endif %}</td>
       <td class="num">{{ line.base|floatformat:"2g" }}</td>
-      <td class="num">{{ line.prov_tax|floatformat:"2g" }}</td>
-      <td class="num">{{ line.gst|floatformat:"2g" }}</td>
-      <td class="num">{{ line.adv_tax|floatformat:"2g" }}</td>
+      <td class="num">{{ line.prov_tax|floatformat:"2g" }}<span class="sub">@ {{ line.prov_percent }}%</span></td>
+      <td class="num">{{ line.gst|floatformat:"2g" }}<span class="sub">@ {{ line.gst_percent }}%</span></td>
+      <td class="num">{{ line.adv_tax|floatformat:"2g" }}<span class="sub">@ {{ line.adv_percent }}%</span></td>
       <td class="num">{{ line.line_total|floatformat:"2g" }}</td>
     </tr>
     {% endfor %}

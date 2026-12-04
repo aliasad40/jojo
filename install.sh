@@ -65,6 +65,23 @@ collect_answers() {
   fi
 }
 
+# Timers paused during an update, so billing/expiry/jobs/backup never run against half-updated code or schema.
+# Started again on exit, also on failure; step_web adds the new release's timers to the list.
+PAUSED_TIMERS=()
+pause_timers() {
+  mapfile -t PAUSED_TIMERS < <(systemctl list-units --plain --no-legend --state=active 'icpanel-*.timer' | awk '{print $1}')
+  (( ${#PAUSED_TIMERS[@]} )) || return 0
+  trap resume_timers EXIT
+  log "Pausing timers until the update ends: ${PAUSED_TIMERS[*]}"
+  systemctl stop "${PAUSED_TIMERS[@]}"
+}
+
+# shellcheck disable=SC2317,SC2329  # invoked via trap resume_timers EXIT
+resume_timers() {
+  (( ${#PAUSED_TIMERS[@]} )) || return 0
+  systemctl start "${PAUSED_TIMERS[@]}" || warn "Could not start every timer: systemctl list-timers 'icpanel-*'"
+}
+
 # Rollback path for updates: an encrypted backup taken with the currently installed scripts.
 pre_update_backup() {
   if [[ -x ${ICPANEL_HOME}/installer/backup.sh && -s ${BACKUP_PUB} ]]; then
@@ -80,7 +97,10 @@ main() {
   log "icpanel ${ICPANEL_VERSION} installer (${INSTALL_MODE})"
   preflight
   collect_answers
-  [[ ${INSTALL_MODE} == update ]] && pre_update_backup
+  if [[ ${INSTALL_MODE} == update ]]; then
+    pause_timers
+    pre_update_backup
+  fi
 
   step_packages
   step_system

@@ -31,13 +31,30 @@ def test_page_shows_password_and_reasons(login, make_customer):
     attempt(user, auth_type="MS-CHAP", reason="mschap: MS-CHAP2-Response is incorrect")
     attempt("nobody.0001", passwd="guess")
     attempt(user, auth_type="Reject")
-    attempt(user, reason="Multiple logins (max 1) : [x]")
+    attempt(user, reason="You are already logged in - access denied")  # denied_msg, stored from Reply-Message
     attempt("icpanel-selftest", reply="Access-Accept")
     body = login("Operator").get(URL).content.decode()
     assert "Wrong!Pass" in body and "MS-CHAP, not sent" in body
     assert body.count("Wrong password") == 2
-    assert "User not found" in body and "Account not active" in body and "Already connected" in body
+    assert "Unknown username (not a customer on this panel)" in body
+    assert "Account not active" in body and "Already connected" in body
     assert "icpanel-selftest" not in body
+
+
+@pytest.mark.django_db
+def test_unknown_username_reasons_and_mac(login, make_customer):
+    user = make_customer().service.pppoe_username
+    unsynced = make_customer(cnic="35202-1234567-2", confirm=True).service.pppoe_username
+    RadCheck.objects.filter(username=unsynced).delete()
+    bound = make_customer(cnic="35202-1234567-3", confirm=True, mac_binding="AA:BB:CC:DD:EE:FF").service
+    RadCheck.objects.filter(username=bound.pppoe_username, attribute="Auth-Type").delete()
+    attempt(f" {user.upper()} ")
+    attempt(unsynced)
+    attempt(bound.pppoe_username, mac="")
+    body = login("Operator").get(URL).content.decode()
+    assert f"Username typed differently (did you mean {user})" in body
+    assert "Customer exists but is not synced to RADIUS" in body
+    assert "MAC binding set but router sent no Calling-Station-Id" in body
 
 
 @pytest.mark.django_db

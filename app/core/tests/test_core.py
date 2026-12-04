@@ -45,3 +45,29 @@ def test_settings_singleton_and_audit():
     row = audit(None, "settings.update", obj=s, after={"smtp_password": "p"})
     assert AuditLog.objects.get(pk=row.pk).after == {"smtp_password": "***"}
     assert row.username == "system"
+
+
+@pytest.mark.django_db
+def test_htmx_request_needing_login_gets_hx_redirect(client):
+    from django.urls import reverse
+
+    resp = client.get(reverse("nms:dashboard"), HTTP_HX_REQUEST="true")
+    assert resp.status_code == 200 and resp["HX-Redirect"].startswith(reverse("core:login") + "?next=")
+    assert client.get(reverse("nms:dashboard")).status_code == 302  # normal requests keep the plain redirect
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name, args, active", [
+    ("core:user_new", [], "core:users"), ("core:user_edit", ["self"], "core:users"),
+    ("core:user_password", ["self"], "core:users"), ("customers:package_create", [], "customers:packages"),
+])
+def test_nav_highlights_section_of_sub_pages(client, name, args, active):
+    import re
+
+    from django.contrib.auth.models import User
+    from django.urls import reverse
+
+    admin = User.objects.create_superuser("navadm", "a@e.com", "Str0ng-pass-123")
+    client.force_login(admin)
+    html = client.get(reverse(name, args=[admin.pk if a == "self" else a for a in args])).content.decode()
+    assert re.findall(r'class="nav-link active" href="([^"]+)"', html) == [reverse(active)]

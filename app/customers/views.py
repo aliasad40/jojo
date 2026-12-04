@@ -273,7 +273,7 @@ def customer_edit(request, pk):
             update_customer(cform.save(commit=False), sform.save(commit=False), request.user, before,
                             request=request, confirm_duplicate=cform.cleaned_data["confirm_second_connection"])
         except ValidationError as exc:
-            cform.add_error(None, exc)
+            (sform if "static_ip" in getattr(exc, "error_dict", {}) else cform).add_error(None, exc)
         else:
             _drop_replaced(customer, old)
             messages.success(request, f"Customer {customer.customer_id} saved.")
@@ -384,11 +384,15 @@ def _change_package(request, service):
     package = Package.objects.filter(pk=request.POST.get("package"), is_active=True).first()
     _require(package is not None, "Choose an active package.")
     _require(package.pk != service.package_id, "That is already the current package.")
+    from billing.services import reprice_renewal
+
     with transaction.atomic():
         service.package = package
         service.save(update_fields=["package"])
+        invoice = reprice_renewal(service, request.user, request=request)  # next period at the new price
         sync_service(service)
-    return _pushed(change_rate(service), f"Package changed to {package.name}.")
+    done = f"Package changed to {package.name}." + (f" Renewal re-issued as {invoice.number}." if invoice else "")
+    return _pushed(change_rate(service), done)
 
 
 def _reset_mac(request, service):
@@ -405,10 +409,16 @@ def _disconnect(request, service):
 
 
 def _close(request, service):
+    from billing.services import PACKAGE_KINDS, void_invoice
+
     with transaction.atomic():
         service.customer.status = "closed"
         service.customer.save(update_fields=["status"])
         _set_status(service, Service.STATUS_DISABLED)
+        # A period that has not started is never delivered: drop its bill so it leaves outstanding/aging.
+        future = service.invoices.filter(kind__in=PACKAGE_KINDS, status="unpaid", period_from__gte=timezone.now())
+        for invoice in future:
+            void_invoice(invoice, "Account closed before the period started", request.user, request=request)
     return _pushed(disconnect(service), "Account closed.")
 
 

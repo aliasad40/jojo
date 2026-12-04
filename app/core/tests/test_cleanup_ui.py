@@ -102,6 +102,21 @@ def test_ipdr_purge_and_waited_backup(client, helper_calls):
 
 
 @pytest.mark.django_db
+def test_ipdr_also_clears_compliance_marks_and_resets_anchor(client, helper_calls):
+    from compliance.integrity import ANCHOR_RESET
+    from compliance.models import ArchiveJob, RadAcctExport
+    from core.models import AuditLog
+
+    RadAcctExport.objects.create(radacctid=1, day=timezone.localdate())
+    ArchiveJob.objects.create(date_from=timezone.localdate(), date_to=timezone.localdate(), status="done", path="/x")
+    client.force_login(_user("root", True))
+    client.post(SETTINGS + "?tab=cleanup", {"categories": ["ipdr"], "confirm": "CLEAN", "confirm_ipdr": "IPDR"})
+    assert helper_calls == [("purge-ipdr",)]
+    assert not RadAcctExport.objects.exists() and not ArchiveJob.objects.exists()
+    assert AuditLog.objects.filter(action=ANCHOR_RESET).exists()
+
+
+@pytest.mark.django_db
 def test_failed_backup_deletes_nothing(client, monkeypatch):
     import core.utils
 

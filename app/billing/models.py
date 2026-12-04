@@ -124,6 +124,19 @@ class InvoiceLine(models.Model):
         # One-time charges first, then monthly, then fine (InvoiceItemType.sort_order).
         ordering = ["item_type__sort_order", "id"]
 
+    # Percents from the rates copied at issue time, never today's item_type rates.
+    @property
+    def prov_percent(self):
+        return InvoiceItemType._percent(self.prov_tax_rate)
+
+    @property
+    def gst_percent(self):
+        return InvoiceItemType._percent(self.fbr_gst_rate)
+
+    @property
+    def adv_percent(self):
+        return InvoiceItemType._percent(self.adv_tax_rate)
+
 
 class Payment(models.Model):
     METHODS = [

@@ -2,7 +2,6 @@ from datetime import timedelta
 
 import pytest
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from core.models import AuditLog
@@ -35,7 +34,7 @@ def test_ids_and_usernames_are_per_city(make_customer):
 @pytest.mark.django_db
 def test_numbers_stay_gapless_when_create_fails(make_customer):
     make_customer(static_ip="100.64.0.5")
-    with pytest.raises(IntegrityError), transaction.atomic():
+    with pytest.raises(ValidationError):  # concurrent-save IntegrityError becomes a form error
         make_customer(cnic="35202-7654321-1", static_ip="100.64.0.5")  # duplicate static IP
     assert make_customer(cnic="35202-2222222-1").customer_id == "FSD-0002"
 
@@ -102,3 +101,34 @@ def test_version_at_is_half_open(make_customer):
     assert CustomerVersion.at(customer.pk, t0) == v0
     assert CustomerVersion.at(customer.pk, t1 - timedelta(microseconds=1)) == v0
     assert CustomerVersion.at(customer.pk, t1) == v1
+
+
+@pytest.mark.django_db
+def test_edit_does_not_write_back_stale_status(make_customer):
+    from customers.models import Service
+
+    customer = make_customer()
+    service = customer.service  # loaded "at request start": disabled, no expiry
+    before = state(customer, service)
+    later = timezone.now() + timedelta(days=30)
+    Service.objects.filter(pk=service.pk).update(status="active", expires_at=later)  # payment meanwhile
+    service.mac_binding = "AA:BB:CC:DD:EE:FF"
+    update_customer(customer, service, None, before)
+    fresh = Service.objects.get(pk=service.pk)
+    assert (fresh.status, fresh.expires_at, fresh.mac_binding) == ("active", later, "AA:BB:CC:DD:EE:FF")
+    assert not RadCheck.objects.filter(username=service.pppoe_username, attribute="Auth-Type").exists()
+
+
+@pytest.mark.django_db
+def test_duplicate_static_ip_race_is_a_form_error(make_customer):
+    # The form's unique check is skipped here, as when two saves pass it at the same time.
+    make_customer(static_ip="10.20.0.5")
+    with pytest.raises(ValidationError) as err:
+        make_customer(cnic="35202-2222222-1", static_ip="10.20.0.5")
+    assert "static_ip" in err.value.error_dict
+    other = make_customer(cnic="35202-3333333-1")
+    other.service.static_ip = "10.20.0.5"
+    with pytest.raises(ValidationError) as err:
+        update_customer(other, other.service, None, state(other, other.service))
+    assert "static_ip" in err.value.error_dict
+    assert Customer.objects.count() == 2

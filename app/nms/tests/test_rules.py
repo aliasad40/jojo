@@ -101,7 +101,12 @@ def test_interface_down_two_polls(feed, nas):
     feed(interfaces={"ether1": False})
     assert Alert.objects.get(kind="interface_down").message == "NAS-1 Interface down: ether1"
     feed()
-    assert not is_open("interface_down", nas)
+    assert is_open("interface_down", nas)  # one good poll is not enough: a flapping link must not re-notify
+    feed(interfaces={"ether1": False})
+    feed()
+    assert is_open("interface_down", nas)
+    feed()
+    assert not is_open("interface_down", nas)  # 2 good polls in a row
 
 
 def test_high_cpu_five_polls(feed, nas):
@@ -110,8 +115,34 @@ def test_high_cpu_five_polls(feed, nas):
     assert not is_open("high_cpu", nas)
     feed(cpu=90)
     assert is_open("high_cpu", nas)
-    feed(cpu=85)
+    for _ in range(4):
+        feed(cpu=20)
+    assert is_open("high_cpu", nas)  # resolves only after 5 good polls in a row, like it opened
+    feed(cpu=20)
     assert not is_open("high_cpu", nas)
+
+
+def test_router_down_since_is_first_failed_poll_and_stays(feed, nas):
+    feed()
+    first = feed(reachable=False)
+    feed(reachable=False)
+    feed(reachable=False)
+    msg = Alert.objects.get(kind="router_down").message
+    assert msg == f"NAS-1 Router down since {rules.hhmm(first.checked_at)}"
+    for _ in range(3):
+        feed(reachable=False)
+    assert Alert.objects.get(kind="router_down").message == msg  # does not creep forward each poll
+
+
+def test_severity_downgrade_is_silent(nas):
+    from nms.alerts import open_alert
+
+    alert, _ = open_alert("disk", Alert.CRITICAL, "Disk 96% full")
+    alert.notified_at = timezone.now()
+    alert.save(update_fields=["notified_at"])
+    open_alert("disk", Alert.WARNING, "Disk 85% full")
+    alert.refresh_from_db()
+    assert alert.severity == Alert.WARNING and alert.message == "Disk 85% full" and alert.notified_at is not None
 
 
 def test_ppp_drop_thresholds(feed, nas):

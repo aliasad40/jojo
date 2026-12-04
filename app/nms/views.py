@@ -18,6 +18,7 @@ from core.roles import ADMIN, OPERATOR, role_required
 from customers.models import Customer, Service
 from helpdesk.models import Ticket
 from nms import collector, traffic
+from nms.alerts import resolve_alert
 from nms.models import Alert, DeviceMetric, TrafficGraph
 from nms.notify import send_discord
 from radius.models import Nas, RadAcct
@@ -81,7 +82,6 @@ def status(request):
         "routers": routers,
         "open_alerts": open_alerts,
         "history": history.get_page(request.GET.get("page")),
-        "now": timezone.localtime(),
     })
 
 
@@ -93,6 +93,18 @@ def acknowledge(request, pk):
         alert.acknowledged_by, alert.acknowledged_at = request.user, timezone.now()
         alert.save(update_fields=["acknowledged_by", "acknowledged_at"])
         audit(request, "alert.acknowledge", obj=alert, after={"kind": alert.kind, "message": alert.message})
+    return redirect("nms:status")
+
+
+@require_POST
+@role_required(ADMIN)
+def resolve(request, pk):
+    """Close an alert by hand, e.g. a ppp_drop whose users never come back to the old count."""
+    alert = get_object_or_404(Alert, pk=pk, resolved_at__isnull=True)
+    with transaction.atomic():
+        resolve_alert(alert.kind, alert.nas)
+        audit(request, "alert.resolve", obj=alert, after={"kind": alert.kind, "message": alert.message})
+    messages.success(request, "Alert resolved.")
     return redirect("nms:status")
 
 
@@ -117,8 +129,8 @@ def router_detail(request, pk):
     graphs = [(label, sparkline([r[i] for r in rows])) for i, label in enumerate(["CPU %", "Memory %", "PPP active"])]
     latest = nas.metrics.first()
     graphed = {g.interface: g for g in nas.traffic_graphs.all()}
-    # Live list only when the last poll reached the router, so a dead router does not stall the page on the API timeout.
-    live = collector.interface_names(nas) if latest and latest.reachable else None
+    # Live list only when the last poll got API data, so a dead router or API does not stall the page on the timeout.
+    live = collector.interface_names(nas) if latest and latest.uptime_seconds is not None else None
     names = set(live if live is not None else nas.interface_list) | set(graphed)
     return render(request, "nms/router_detail.html", {
         "nas": nas,

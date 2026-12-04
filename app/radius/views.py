@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count
+from django.db.models.functions import Lower, Trim
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -90,18 +91,35 @@ def _unescape(value):
     return raw.decode("utf-8", "replace")
 
 
-def _attempt_reason(row, service, known):
+def _norm(username):
+    return _unescape(username).strip().lower()
+
+
+def _unknown_reason(row, service, similar):
+    """Why a username with no radcheck rows was rejected; similar = {normalised name: pppoe_username}."""
+    if service:
+        return "Customer exists but is not synced to RADIUS"
+    if match := similar.get(_norm(row.username)):
+        return f"Username typed differently (did you mean {match})"
+    return "Unknown username (not a customer on this panel)"
+
+
+def _attempt_reason(row, service, known, similar=None):
     if row.reply == "Access-Accept":
         return ""
     reason = row.reason.lower()
     if not known:
-        return "User not found"
+        return _unknown_reason(row, service, similar or {})
     if row.auth_type == "Reject":
         return "Account not active (suspended, expired or closed)"
-    if "multiple logins" in reason or "simultaneous" in reason:
+    # Simultaneous-Use reject: FreeRADIUS denied_msg "You are already logged in - access denied" (Reply-Message).
+    if "already logged in" in reason or "multiple logins" in reason or "simultaneous" in reason:
         return "Already connected (one session allowed)"
-    if service and service.mac_binding and row.mac and row.mac.upper() != service.mac_binding.upper():
-        return "MAC does not match the binding"
+    if service and service.mac_binding:
+        if not row.mac:
+            return "MAC binding set but router sent no Calling-Station-Id"
+        if row.mac.upper() != service.mac_binding.upper():
+            return "MAC does not match the binding"
     if re.search(r"incorrect|does not match|comparison failed|wrong", reason):
         return "Wrong password"
     return row.reason or "Rejected"
@@ -122,12 +140,16 @@ def login_attempts(request):
     services = {s.pppoe_username: s for s in
                 Service.objects.filter(pppoe_username__in=names).select_related("customer")}
     known = set(RadCheck.objects.filter(username__in=names).values_list("username", flat=True))
+    # One query for every unknown name on the page: a customer whose username differs only in case/spaces.
+    unknown = {_norm(n) for n in names - known - services.keys()}
+    similar = dict(Service.objects.annotate(norm=Lower(Trim("pppoe_username"))).filter(norm__in=unknown)
+                   .values_list("norm", "pppoe_username")) if unknown else {}
     routers = dict(Nas.objects.values_list("ip", "name"))
     for row in page:
         row.reason, row.mac = _unescape(row.reason), _unescape(row.mac)
         row.password = _unescape(row.passwd)
         row.service = services.get(row.username)
-        row.why = _attempt_reason(row, row.service, row.username in known)
+        row.why = _attempt_reason(row, row.service, row.username in known, similar)
         row.router = routers.get(row.nas_ip, row.nas_ip)
     query = g.copy()
     query.pop("page", None)

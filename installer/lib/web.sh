@@ -4,7 +4,7 @@
 readonly TLS_DIR=/etc/icpanel/tls
 readonly ACME_ROOT=/var/www/icpanel-acme
 readonly SERVICES=(icpanel-web.service icpanel-nms.service)
-readonly TIMERS=(icpanel-expiry icpanel-billing icpanel-jobs icpanel-integrity icpanel-retention icpanel-backup
+readonly TIMERS=(icpanel-expiry icpanel-billing icpanel-jobs icpanel-integrity icpanel-verify icpanel-retention icpanel-backup
   icpanel-offsite icpanel-health icpanel-update)
 
 step_web() {
@@ -30,7 +30,13 @@ install_app_units() {
   systemctl enable "${SERVICES[@]}"
   # restart, not start: a re-run or update must load the new code.
   systemctl restart "${SERVICES[@]}"
-  for timer in "${TIMERS[@]}"; do systemctl enable --now "${timer}.timer"; done
+  local timers=("${TIMERS[@]/%/.timer}")
+  if [[ ${INSTALL_MODE} == update ]]; then
+    systemctl enable "${timers[@]}"
+    PAUSED_TIMERS+=("${timers[@]}")  # started when install.sh exits (resume_timers), after the last step
+  else
+    systemctl enable --now "${timers[@]}"
+  fi
 }
 
 ensure_selfsigned() {

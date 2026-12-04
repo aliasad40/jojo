@@ -4,6 +4,36 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-04
+
+### Added
+- Daily integrity verify timer (icpanel-verify): the chain head is anchored in the audit log, so a cut or
+  rewritten chain is reported.
+- Resolve button (Admin) for open alerts.
+- Login Attempts gives clearer reasons: already connected, username typed differently, customer not synced to
+  RADIUS, unknown username, MAC binding without a Calling-Station-Id.
+
+### Fixed
+- Billing: closing a customer voids future unpaid invoices; a package change re-prices the pending renewal
+  invoice; invoices show the tax rates in force when they were issued; late fines can no longer be added twice
+  by parallel runs; a duplicate static IP gives a form error instead of a server error; editing a customer no
+  longer writes back an old status or expiry.
+- RADIUS: an interim update reopens a session that was marked Stale-Session (Simultaneous-Use is enforced again);
+  the router shown in Login Attempts is correct; freeradius restarts only when the router list changes; firewall
+  rules for a new router are added before old ones are removed.
+- Compliance: IPDR cleanup always runs with compliance cleanup; archive downloads are served by nginx (large files
+  no longer cut off); stuck jobs are failed and alerted; archive file names carry the job number; IPDR purge stops
+  the receiver and empties the queue first; CSV exports say their times are UTC; archives are not world-readable.
+- Monitoring: alerts use the site time zone; "down since" no longer moves forward; interface and CPU alerts close
+  only after the link or CPU stays good (no flapping notifications); a lower severity does not notify again;
+  router page does not try the live API of a router that is down.
+- UI: an expired session sends you to the login page instead of an empty panel; navigation highlights the right
+  item; "update already running" is shown as information; helpdesk keeps a deactivated assignee; ticket report
+  shows an empty state.
+- Installer and updates: timers are paused during an update; an update no longer changes the time zone or
+  upgrades unrelated packages; self-update verifies the release SHA256; release fails if VERSION does not match
+  the tag; backup checks free disk space first; router count and allow-list checks read the database.
+
 ## [1.0.4] - 2026-12-04
 
 ### Added

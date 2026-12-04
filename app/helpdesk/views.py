@@ -135,5 +135,5 @@ def report(request):
         response["Content-Disposition"] = f'attachment; filename="tickets-{date_from}-{date_to}.xlsx"'
         wb.save(response)
         return response
-    ctx = {"rows": rows, "date_from": date_from, "date_to": date_to}
+    ctx = {"rows": rows, "date_from": date_from, "date_to": date_to, "total": sum(r["total"] for r in rows)}
     return render(request, "helpdesk/report.html", ctx)

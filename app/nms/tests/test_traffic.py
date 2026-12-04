@@ -255,10 +255,10 @@ def test_router_page_lists_interfaces(client, nas, graph, _no_live_router_api):
 
     client.force_login(make_user("op", OPERATOR))
     html = client.get(reverse("nms:router", args=[nas.pk])).content.decode()
-    assert "Router not reachable" in html and reverse("nms:traffic", args=[graph.pk]) in html
+    assert "Router API not reachable" in html and reverse("nms:traffic", args=[graph.pk]) in html
     assert "Remove graph" not in html  # Admin only
     _no_live_router_api.assert_not_called()  # no metric yet: do not try the API
-    DeviceMetric.objects.create(nas=nas, reachable=True, checked_at=timezone.now())
+    DeviceMetric.objects.create(nas=nas, reachable=True, uptime_seconds=10, checked_at=timezone.now())
     _no_live_router_api.return_value = ["bridge1", "ether1"]
     html = client.get(reverse("nms:router", args=[nas.pk])).content.decode()
     assert "Interfaces read from the router now" in html and "bridge1" in html
@@ -282,3 +282,9 @@ def test_nms_page_shows_one_daily_graph_per_router(client, graph):
     assert reverse("nms:traffic", args=[graph.pk]) in html and "5-minute average" in html
     assert reverse("nms:traffic", args=[second.pk]) not in html  # only the first graph on this page
     assert 'class="tg-in"' in html
+
+
+def test_day_bucket_follows_active_timezone():
+    with timezone.override("UTC"):
+        assert traffic.bucket_start(datetime(2026, 12, 1, 20, 30, tzinfo=UTC), 86400) == datetime(2026, 12, 1,
+                                                                                                 tzinfo=UTC)

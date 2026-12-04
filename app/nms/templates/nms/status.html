@@ -28,8 +28,9 @@
             <dt class="col-5">Uptime</dt><dd class="col-7">{{ m.uptime_display }}</dd>
             <dt class="col-5">PPPoE online</dt><dd class="col-7">{{ m.ppp_active|default_if_none:"-" }}</dd>
             <dt class="col-5">NTP</dt><dd class="col-7">{% if m.ntp_synced %}Synced{% elif m.ntp_synced is False %}<span class="text-danger">Not synced</span>{% else %}Unknown{% endif %}{% if m.clock_offset_ms is not None %} ({{ m.clock_offset_ms }} ms){% endif %}</dd>
+            {# Both clocks as read at the same poll, so the difference is real drift, not page age. #}
             <dt class="col-5">Router time</dt><dd class="col-7">{{ m.router_clock|default:"-" }}</dd>
-            <dt class="col-5">Server time</dt><dd class="col-7">{{ now|date:"d M Y H:i:s" }}</dd>
+            <dt class="col-5">Server time at poll</dt><dd class="col-7">{{ m.checked_at|date:"d M Y H:i:s T" }}</dd>
             {% for name, running in m.interfaces.items %}
             <dt class="col-5">{{ name }}</dt><dd class="col-7">{% if running %}Running{% else %}<span class="text-danger">Down</span>{% endif %}</dd>
             {% endfor %}

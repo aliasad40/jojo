@@ -148,7 +148,12 @@ def _package_invoice(service, period, user, now):
     lines = [_package_line(service)]
     fined = []
     if site.late_fine_amount > 0:
-        paid = Invoice.objects.filter(customer=service.customer, status="paid", fine_applied=False).annotate(
+        # Lock first (PostgreSQL refuses FOR UPDATE with the GROUP BY of annotate): a concurrent
+        # renewal/reactivation waits here and then no longer sees the rows we mark fine_applied.
+        unfined = Invoice.objects.select_for_update().filter(
+            customer=service.customer, status="paid", fine_applied=False
+        )
+        paid = Invoice.objects.filter(pk__in=list(unfined.values_list("pk", flat=True))).annotate(
             paid_on=Max("payments__received_on")
         )
         for old in paid:
@@ -162,6 +167,19 @@ def _package_invoice(service, period, user, now):
 
 def _renew(service, now):
     return _package_invoice(service, (service.expires_at, service.expires_at + PERIOD), None, now)
+
+
+def reprice_renewal(service, user, now=None, request=None):
+    """After a package change: void the unpaid, payment-less renewal for a coming period and bill it again
+    at the current package price. Call inside the caller's transaction. Returns the new invoice or None."""
+    now = now or timezone.now()
+    old = Invoice.objects.filter(
+        service=service, kind=Invoice.KIND_RENEWAL, status="unpaid", period_from__gte=now
+    ).first()
+    if old is None:
+        return None
+    void_invoice(old, f"Package changed to {service.package.name}; re-issued", user, now, request)
+    return _package_invoice(service, (old.period_from, old.period_to), user, now)  # also re-takes reopened fines
 
 
 def generate_renewals(now=None):

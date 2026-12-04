@@ -4,6 +4,7 @@ from unittest import mock
 
 import pytest
 from django.contrib.auth.models import Group, User
+from django.contrib.messages import get_messages
 from django.urls import reverse
 
 from core.models import SiteSettings
@@ -74,3 +75,20 @@ def test_check_now_button(client, monkeypatch, settings, tmp_path, latest, shown
     _admin(client)
     resp = client.post(reverse("core:update_check"), follow=True)
     assert shown in resp.content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("out, shown", [
+    ("icpanel-service-control failed (75): icpanel-service-control: an update is already running",
+     "An update is already running: Backing up."),
+    ("icpanel-service-control failed (65): icpanel-service-control: version 1.1.0 is not newer than the installed "
+     "1.1.0", "Version 1.1.0 is not newer than the installed 1.1.0."),
+])
+def test_update_now_refusals_are_notices(client, settings, tmp_path, out, shown):
+    settings.ICPANEL_UPDATE_STATE = tmp_path / "state"
+    settings.ICPANEL_UPDATE_STATE.write_text("running Backing up\n", encoding="utf-8")
+    _admin(client)
+    with mock.patch("core.views.read_status", return_value={"latest": "1.1.0", "available": True}), \
+         mock.patch("core.views.service_control", return_value=(False, out)):
+        resp = client.post(reverse("core:update_now"))
+    assert [(m.level_tag, m.message) for m in get_messages(resp.wsgi_request)] == [("info", shown)]

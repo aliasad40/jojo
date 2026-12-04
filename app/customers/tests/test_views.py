@@ -232,3 +232,41 @@ def test_reopen_closed_account(login, make_customer, run, activated, days_left, 
     assert AuditLog.objects.filter(action="customer.reopen").count() == 1
     login("Admin").post(url)  # not closed any more: refused
     assert AuditLog.objects.filter(action="customer.reopen").count() == 1
+
+
+def _billed(customer, user):
+    """Activated 26 days ago with its renewal (next period, starts in 4 days) already issued."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from billing import services
+    from billing.seed import seed_item_types
+
+    seed_item_types()
+    now = timezone.now()
+    services.activate_service(customer.service, user, now=now - timedelta(days=26))
+    return services.generate_renewals(now=now)[0]
+
+
+@pytest.mark.django_db
+def test_close_voids_unstarted_renewal(login, make_customer, make_user, run):
+    customer = make_customer()
+    renewal = _billed(customer, make_user())
+    login("Operator").post(reverse("customers:action", args=[customer.pk, "close"]))
+    renewal.refresh_from_db()
+    activation = customer.invoices.get(kind="activation")
+    assert renewal.status == "void" and activation.status == "unpaid"  # the running period stays billed
+    assert AuditLog.objects.filter(action="invoice.void").count() == 1
+
+
+@pytest.mark.django_db
+def test_change_package_reissues_unpaid_renewal(login, make_customer, make_user, run):
+    customer = make_customer()
+    renewal = _billed(customer, make_user())
+    fast = Package.objects.create(name="20 Mbps", download_mbps=20, upload_mbps=10, price=Decimal("3000"))
+    login("Operator").post(reverse("customers:action", args=[customer.pk, "change-package"]), {"package": fast.pk})
+    renewal.refresh_from_db()
+    new = customer.invoices.get(kind="renewal", status="unpaid")
+    assert renewal.status == "void" and new.period_from == renewal.period_from
+    assert new.lines.get(item_type__code="PKG").unit_price == Decimal("3000.00")

@@ -17,6 +17,11 @@ jobs:
       - name: Build tarball and checksums
         run: |
           version=${GITHUB_REF_NAME#v}
+          file_version=$(tr -d '[:space:]' < VERSION)
+          if [[ ${file_version} != "${version}" ]]; then
+            echo "::error::VERSION file says '${file_version}' but the tag is ${GITHUB_REF_NAME}"
+            exit 1
+          fi
           git archive --format=tar.gz --prefix="icpanel-${version}/" \
             -o "icpanel-${version}.tar.gz" "${GITHUB_REF_NAME}"
           sha256sum "icpanel-${version}.tar.gz" > SHA256SUMS

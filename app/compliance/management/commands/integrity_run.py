@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from compliance.annexa import PKT
 from compliance.exports import RADACCT_FIELDS, write_csv
-from compliance.integrity import append_entries, dates_in_manifest, manifest_path, sha256_file
+from compliance.integrity import anchor, append_entries, dates_in_manifest, manifest_path, sha256_file
 from compliance.models import RadAcctExport
 from radius.models import RadAcct
 
@@ -61,6 +61,7 @@ class Command(BaseCommand):
             append_entries(manifest, [
                 {"date": str(day), "file": str(p), "sha256": sha256_file(p), "size": p.stat().st_size} for p in files
             ])
+            anchor(manifest, day)  # same transaction as the markers
         try:
             subprocess.run(["chattr", "+a", str(manifest)], capture_output=True, timeout=10, check=False)
         except (OSError, subprocess.SubprocessError):

@@ -5,7 +5,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
@@ -135,7 +135,12 @@ def archive_download(request, pk):
     if not path or root not in path.parents or not path.is_file():
         raise Http404("Archive file not found")
     audit(request, "compliance.archive_download", obj=job, after={"path": str(path)})
-    return FileResponse(open(path, "rb"), as_attachment=True, filename=path.name)
+    if settings.DEBUG:  # dev server: no nginx in front
+        return FileResponse(open(path, "rb"), as_attachment=True, filename=path.name)
+    # nginx sends the file (location /protected-archives/, internal): no gunicorn timeout on multi-GB archives.
+    return HttpResponse(headers={"Content-Disposition": f'attachment; filename="{path.name}"',
+                                 "X-Accel-Redirect": f"/protected-archives/{path.name}",
+                                 "Content-Type": "application/octet-stream"})
 
 
 

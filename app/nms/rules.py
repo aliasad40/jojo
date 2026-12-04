@@ -56,8 +56,9 @@ def evaluate_router(nas, metric, site):
 
     if not metric.reachable:
         n = r["router_down_polls"]
-        if _streak(recent, n, lambda m: not m.reachable):
-            open_alert("router_down", CRITICAL, f"{nas.name} Router down since {hhmm(recent[n - 1].checked_at)}", nas)
+        open_now = Alert.objects.filter(kind="router_down", nas=nas, resolved_at__isnull=True).exists()
+        if not open_now and _streak(recent, n, lambda m: not m.reachable):  # open once; "since" never moves
+            open_alert("router_down", CRITICAL, f"{nas.name} Router down since {hhmm(_down_since(nas, metric))}", nas)
         return
     resolve_alert("router_down", nas)
     if metric.uptime_seconds is None:  # ping only, API failed: nothing else to judge
@@ -67,12 +68,16 @@ def evaluate_router(nas, metric, site):
 
     n = r["interface_down_polls"]
     down = [i for i in nas.interface_list if _streak(recent, n, lambda m, i=i: m.interfaces.get(i) is False)]
-    toggle("interface_down", down, CRITICAL, f"{nas.name} Interface down: {', '.join(down)}", nas)
+    if down:
+        open_alert("interface_down", CRITICAL, f"{nas.name} Interface down: {', '.join(down)}", nas)
+    elif _streak(recent, n, lambda m: m.uptime_seconds is not None
+                 and not any(m.interfaces.get(i) is False for i in nas.interface_list)):
+        resolve_alert("interface_down", nas)  # n good polls in a row, so a flapping link does not re-notify
 
     pct, n = r["high_cpu_percent"], r["high_cpu_polls"]
     if _streak(recent, n, lambda m: m.cpu is not None and m.cpu > pct):
         open_alert("high_cpu", WARNING, f"{nas.name} CPU above {pct}% for {n} polls ({metric.cpu}%)", nas)
-    elif metric.cpu is not None and metric.cpu <= pct:
+    elif _streak(recent, n, lambda m: m.cpu is not None and m.cpu <= pct):
         resolve_alert("high_cpu", nas)
 
     if metric.ppp_active is not None:
@@ -86,6 +91,15 @@ def evaluate_router(nas, metric, site):
         open_alert("router_clock", WARNING, f"{nas.name} Router clock off by {off / 1000:.1f} s", nas)
     elif metric.ntp_synced or off is not None:
         resolve_alert("router_clock", nas)
+
+
+def _down_since(nas, metric):
+    """Time of the first unreachable poll of the current outage."""
+    up = nas.metrics.filter(reachable=True, checked_at__lt=metric.checked_at).first()
+    rows = nas.metrics.filter(checked_at__lte=metric.checked_at)
+    if up:
+        rows = rows.filter(checked_at__gt=up.checked_at)
+    return rows.order_by("checked_at").values_list("checked_at", flat=True).first()
 
 
 def _check_reboot(nas, metric):

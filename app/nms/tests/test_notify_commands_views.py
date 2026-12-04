@@ -245,3 +245,51 @@ def test_router_detail_sparkline(client, nas):
     client.force_login(make_user("op", OPERATOR))
     html = client.get(reverse("nms:router", args=[nas.pk])).content.decode()
     assert html.count("<polyline") == 3
+
+
+def test_poller_cycle_uses_site_timezone(site):
+    site.timezone = "UTC"
+    site.save()
+    seen = []
+
+    def poll(_site):
+        seen.append(timezone.get_current_timezone_name())
+
+    with mock.patch.object(nms_poller, "poll_routers", side_effect=poll), \
+            mock.patch.object(nms_poller.notify, "send_pending"), mock.patch.object(nms_poller.rules, "server_checks"):
+        with timezone.override("Asia/Karachi"):
+            nms_poller.run_cycle({})
+    assert seen == ["UTC"]
+
+
+def test_resolve_alert_admin_only_and_audited(client, nas):
+    alert, _ = open_alert("ppp_drop", "critical", "NAS-1 PPPoE users dropped from 100 to 10", nas)
+    client.force_login(make_user("op", OPERATOR))
+    assert "Resolve</button>" not in client.get(reverse("nms:status")).content.decode()
+    assert client.post(reverse("nms:resolve", args=[alert.pk])).status_code == 403
+    client.force_login(make_user("boss", ADMIN))
+    assert "Resolve</button>" in client.get(reverse("nms:status")).content.decode()
+    assert client.get(reverse("nms:resolve", args=[alert.pk])).status_code == 405
+    client.post(reverse("nms:resolve", args=[alert.pk]))
+    alert.refresh_from_db()
+    assert alert.resolved_at is not None
+    assert AuditLog.objects.filter(action="alert.resolve", object_id=str(alert.pk)).exists()
+
+
+def test_status_shows_server_time_of_the_poll(client, nas):
+    at = timezone.now() - timedelta(hours=3)
+    DeviceMetric.objects.create(nas=nas, reachable=True, uptime_seconds=10, router_clock="2026-12-03 10:00:00",
+                                checked_at=at)
+    client.force_login(make_user("op", OPERATOR))
+    html = client.get(reverse("nms:status")).content.decode()
+    assert "Server time at poll" in html and timezone.localtime(at).strftime("%H:%M:%S") in html
+
+
+def test_router_detail_skips_live_api_when_last_poll_had_no_api_data(client, nas, _no_live_router_api):
+    DeviceMetric.objects.create(nas=nas, reachable=True, checked_at=timezone.now())  # ping only
+    client.force_login(make_user("op", OPERATOR))
+    assert client.get(reverse("nms:router", args=[nas.pk])).status_code == 200
+    _no_live_router_api.assert_not_called()
+    DeviceMetric.objects.create(nas=nas, reachable=True, uptime_seconds=10, checked_at=timezone.now())
+    client.get(reverse("nms:router", args=[nas.pk]))
+    _no_live_router_api.assert_called_once()

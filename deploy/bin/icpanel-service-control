@@ -194,6 +194,14 @@ purge_ipdr() {
   local pw
   pw=$(sed -n 's/^NLS_CLICKHOUSE_PASSWORD=//p' /etc/network-log-server/.env)
   [[ -n ${pw} ]] || fail "ClickHouse netlog password not found in /etc/network-log-server/.env"
+  # Stop Alog's receiver and worker first, or lines already queued in Redis are inserted again after the TRUNCATE.
+  # The EXIT trap starts them again even when a step below fails (purge-ipdr is the script's last action).
+  trap 'systemctl start network-log-server-receiver.service network-log-server-worker.service || true' EXIT
+  timeout 15 systemctl stop network-log-server-receiver.service network-log-server-worker.service \
+    || fail "could not stop the Alog receiver/worker"
+  # nls:queue (deploy/alog/log-server.yaml queue_key) and the worker's in-flight lists (nls:inflight:<id>).
+  redis-cli --scan --pattern 'nls:inflight:*' | xargs -r redis-cli DEL > /dev/null || fail "Redis flush failed"
+  redis-cli DEL nls:queue > /dev/null || fail "Redis flush failed"
   printf 'header = "X-ClickHouse-User: netlog"
 header = "X-ClickHouse-Key: %s"
 ' "${pw}"     | curl -fsS --max-time 20 -K - --data-binary 'TRUNCATE TABLE network_logs.nat_logs' http://127.0.0.1:8123/     || fail "ClickHouse TRUNCATE failed"

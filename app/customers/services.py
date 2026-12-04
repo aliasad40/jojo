@@ -3,14 +3,18 @@
 import secrets
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from core.audit import audit
 from core.counters import next_number
 from core.models import SiteSettings
-from customers.models import NTN_NOT_APPLICABLE, Customer, CustomerVersion
+from customers.models import NTN_NOT_APPLICABLE, Customer, CustomerVersion, Service
 from radius.services import sync_service
+
+# Service fields the edit form (ServiceForm, editing=True) changes. status/expires_at/package belong to
+# billing and the actions; a full save would write back values read before a concurrent change.
+SERVICE_EDIT_FIELDS = ["pppoe_password", "mac_binding", "static_ip"]
 
 # No look-alike characters: 0/O/o, 1/l/I/i.
 SAFE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
@@ -36,6 +40,14 @@ def _check_cnic(customer, confirmed, user, request):
           object_id=customer.customer_id or "", after={"cnic": customer.cnic, "existing": others})
 
 
+def _static_ip_clash(exc, service):
+    """Turn a concurrent duplicate static IP (unique index) into a form error; re-raise anything else.
+    Called after the atomic block rolled back, so the connection is usable for the check."""
+    if service.static_ip and Service.objects.filter(static_ip=service.static_ip).exclude(pk=service.pk).exists():
+        raise ValidationError({"static_ip": "This static IP is already assigned to another service."}) from exc
+    raise exc
+
+
 def _apply_type_rules(customer):
     if customer.type == Customer.TYPE_RESIDENTIAL:
         customer.ntn = NTN_NOT_APPLICABLE
@@ -50,23 +62,26 @@ def create_customer(customer, service, user, *, request=None, confirm_duplicate=
     refused creates leave no gap in the per-city counter.
     """
     _apply_type_rules(customer)
-    with transaction.atomic():
-        _check_cnic(customer, confirm_duplicate, user, request)
-        number = next_number(f"customer-{customer.city.code}")
-        customer.customer_id = f"{customer.city.code}-{number:04d}"
-        customer.status = Customer.STATUS_ACTIVE
-        customer.draft_data = {}
-        customer.created_at = timezone.now()
-        customer.created_by = user
-        customer.save()
-        service.customer = customer
-        service.pppoe_username = f"{SiteSettings.load().short_code}.{customer.city.code.lower()}.{number:04d}"
-        service.status = service.STATUS_DISABLED
-        service.save()
-        CustomerVersion.record(customer, user)
-        sync_service(service)
-        audit(request, "customer.create", obj=customer, user=user,
-              after={**customer.annex_b_snapshot(), "username": service.pppoe_username})
+    try:
+        with transaction.atomic():
+            _check_cnic(customer, confirm_duplicate, user, request)
+            number = next_number(f"customer-{customer.city.code}")
+            customer.customer_id = f"{customer.city.code}-{number:04d}"
+            customer.status = Customer.STATUS_ACTIVE
+            customer.draft_data = {}
+            customer.created_at = timezone.now()
+            customer.created_by = user
+            customer.save()
+            service.customer = customer
+            service.pppoe_username = f"{SiteSettings.load().short_code}.{customer.city.code.lower()}.{number:04d}"
+            service.status = service.STATUS_DISABLED
+            service.save()
+            CustomerVersion.record(customer, user)
+            sync_service(service)
+            audit(request, "customer.create", obj=customer, user=user,
+                  after={**customer.annex_b_snapshot(), "username": service.pppoe_username})
+    except IntegrityError as exc:
+        _static_ip_clash(exc, service)
     return customer
 
 
@@ -98,16 +113,20 @@ def update_customer(customer, service, user, before, *, request=None, confirm_du
     A new Annex-B version is written when any Annex-B field changed.
     """
     _apply_type_rules(customer)
-    with transaction.atomic():
-        if before["cnic"] != customer.cnic:
-            _check_cnic(customer, confirm_duplicate, user, request)
-        customer.save()
-        service.save()
-        current = customer.versions.filter(valid_to__isnull=True).first()
-        if current is None or current.snapshot != customer.annex_b_snapshot():
-            CustomerVersion.record(customer, user)
-        sync_service(service)
-        audit(request, "customer.update", obj=customer, user=user, before=before, after=state(customer, service))
+    try:
+        with transaction.atomic():
+            if before["cnic"] != customer.cnic:
+                _check_cnic(customer, confirm_duplicate, user, request)
+            customer.save()
+            service.save(update_fields=SERVICE_EDIT_FIELDS)
+            service.refresh_from_db(fields=["status", "expires_at", "package"])  # RADIUS gets the current state
+            current = customer.versions.filter(valid_to__isnull=True).first()
+            if current is None or current.snapshot != customer.annex_b_snapshot():
+                CustomerVersion.record(customer, user)
+            sync_service(service)
+            audit(request, "customer.update", obj=customer, user=user, before=before, after=state(customer, service))
+    except IntegrityError as exc:
+        _static_ip_clash(exc, service)
     return customer
 
 

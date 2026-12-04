@@ -46,7 +46,9 @@ CATEGORY_LABELS = {
     "ipdr": "IPDR: NAT logs (ClickHouse), log archives and integrity files — PTA data, cannot be restored",
 }
 # A customer row is PROTECTed by its invoices and tickets, so clearing customers must clear these too.
-REQUIRES = {"customers": {"billing", "helpdesk"}}
+# ipdr empties the integrity CSVs and archives: the export marks (else those radacct rows are never exported
+# again) and the ArchiveJob rows (else the UI lists `done` archives whose files are gone) must go with them.
+REQUIRES = {"customers": {"billing", "helpdesk"}, "ipdr": {"compliance"}}
 
 
 class Command(BaseCommand):
@@ -97,12 +99,14 @@ class Command(BaseCommand):
         return model.objects.all()
 
     def _purge_ipdr(self):
+        from compliance.integrity import reset_anchor
         from core.utils import service_control
 
         ok, detail = service_control("purge-ipdr")
         if not ok:
             raise CommandError(f"database data deleted, but the IPDR purge failed: {detail}")
         audit(None, "data.cleanup.ipdr")
+        reset_anchor("go-live cleanup emptied the integrity manifest")  # verify_integrity starts a new anchor series
         self.stdout.write(detail.strip())
 
     def _selected(self, opts):

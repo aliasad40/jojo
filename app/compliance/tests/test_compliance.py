@@ -187,6 +187,30 @@ def test_integrity_chain_and_tamper_detection(dirs):
 
 
 @pytest.mark.django_db
+def test_integrity_anchor_detects_truncation_and_rewrite(dirs):
+    from compliance.integrity import append_entries, reset_anchor
+
+    day = timezone.localdate() - timedelta(days=1)
+    call_command("integrity_run", date=day - timedelta(days=1))
+    call_command("integrity_run", date=day)
+    assert verify(manifest_path()) == []
+    lines = manifest_path().read_text().splitlines()
+
+    manifest_path().write_text(lines[0] + "\n")  # tail truncated: the chain itself is still valid
+    assert any("truncated or rewritten" in p for p in verify(manifest_path()))
+    assert any(f"missing from the manifest: {day}" in p for p in verify(manifest_path()))
+
+    manifest_path().unlink()  # whole chain rewritten from scratch with one fake day
+    append_entries(manifest_path(), [{"date": "2026-01-01", "file": "", "sha256": "", "size": 0}])
+    assert any("truncated or rewritten" in p for p in verify(manifest_path()))
+
+    manifest_path().write_text("")
+    assert verify(manifest_path())  # empty manifest is not OK once a day was anchored
+    reset_anchor("test")  # go-live cleanup
+    assert verify(manifest_path()) == []
+
+
+@pytest.mark.django_db
 def test_integrity_exports_back_dated_close_exactly_once(dirs):
     d1 = timezone.localdate() - timedelta(days=2)
     d2 = d1 + timedelta(days=1)
@@ -331,6 +355,66 @@ def test_archive_job_builds_tar_zst(dirs, django_user_model):
         names = set(tar.getnames())
     assert {"radacct.csv", "customers-annex-b.csv", "customer-versions.json", "README.txt"} <= names
     assert not any(n.startswith(("flows/", "syslog/")) for n in names)
+
+
+@pytest.mark.django_db
+def test_archive_jobs_same_range_get_own_files(dirs):
+    day = timezone.localdate() - timedelta(days=1)
+    jobs = [ArchiveJob.objects.create(date_from=day, date_to=day) for _ in range(2)]
+    call_command("run_jobs")
+    paths = {ArchiveJob.objects.get(pk=j.pk).path for j in jobs}
+    assert len(paths) == 2 and all(f"-{j.pk}.tar.zst" in " ".join(paths) for j in jobs)
+
+
+@pytest.mark.django_db
+def test_run_jobs_fails_stale_running_job_and_exits_non_zero(dirs):
+    from django.core.management.base import CommandError
+
+    from compliance.archive import archive_paths
+
+    day = timezone.localdate() - timedelta(days=1)
+    stale = ArchiveJob.objects.create(date_from=day, date_to=day, status="running")
+    fresh = ArchiveJob.objects.create(date_from=day, date_to=day, status="running")
+    ArchiveJob.objects.filter(pk=stale.pk).update(created_at=timezone.now() - timedelta(hours=7))
+    part = archive_paths(stale)[1]
+    part.write_bytes(b"half")
+    with pytest.raises(CommandError):
+        call_command("run_jobs")
+    stale.refresh_from_db()
+    fresh.refresh_from_db()
+    assert stale.status == "failed" and not part.exists() and fresh.status == "running"
+
+
+@pytest.mark.django_db
+def test_run_jobs_exits_non_zero_on_build_failure(dirs):
+    from django.core.management.base import CommandError
+
+    day = timezone.localdate() - timedelta(days=1)
+    job = ArchiveJob.objects.create(date_from=day, date_to=day)
+    with mock.patch("compliance.management.commands.run_jobs.build_archive", side_effect=OSError("disk full")):
+        with pytest.raises(CommandError):
+            call_command("run_jobs")
+    job.refresh_from_db()
+    assert job.status == "failed" and "disk full" in job.error
+
+
+@pytest.mark.django_db
+def test_archive_download_uses_x_accel_redirect(dirs, settings, client, django_user_model):
+    from django.contrib.auth.models import Group
+
+    from core.roles import COMPLIANCE
+
+    settings.DEBUG = False
+    day = timezone.localdate() - timedelta(days=1)
+    job = ArchiveJob.objects.create(date_from=day, date_to=day)
+    call_command("run_jobs")
+    job.refresh_from_db()
+    user = django_user_model.objects.create_user("comp", password="x")
+    user.groups.add(Group.objects.get(name=COMPLIANCE))
+    client.force_login(user)
+    resp = client.get(reverse("compliance:archive_download", args=[job.pk]))
+    assert resp.status_code == 200
+    assert resp["X-Accel-Redirect"] == f"/protected-archives/icpanel-archive-{day}-{day}-{job.pk}.tar.zst"
 
 
 @pytest.mark.django_db

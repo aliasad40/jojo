@@ -13,4 +13,11 @@ if [[ ${ROOT_DIR} == /opt/icpanel || ! -f ${ROOT_DIR}/install.sh || ! -f ${ROOT_
   printf 'ERROR: run update.sh from an extracted release: icpanel-<version>/installer/update.sh\n' >&2
   exit 1
 fi
+# The manual deploy recipe moves each earlier /root/icpanel-new aside; name the leftovers (nothing is deleted).
+if [[ ${ROOT_DIR} == /root/icpanel-new* ]]; then
+  for old in /root/icpanel-new*; do
+    if [[ -d ${old} && ${old} != "${ROOT_DIR}" ]]; then printf 'NOTE: old release copy %s can be removed
+' "${old}"; fi
+  done
+fi
 exec "${ROOT_DIR}/install.sh" --update

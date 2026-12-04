@@ -41,4 +41,10 @@
 {% if nas.api_tls %}# api-ssl needs a certificate: /ip service set api-ssl certificate=<name>
 /ip service set api-ssl address={{ server_ip }}/32 port={{ nas.api_port }} disabled=no
 {% else %}/ip service set api address={{ server_ip }}/32 port={{ nas.api_port }} disabled=no
-{% endif %}{% endautoescape %}
+{% endif %}
+# 7. Optional: if the input chain drops traffic by default, the panel needs CoA/Disconnect (UDP 3799) and the API
+#    from its server. Uncomment these and move them above any drop rule in /ip firewall filter chain=input
+#    (a rule added at the end is never reached after a drop-all rule).
+# /ip firewall filter add chain=input action=accept protocol=udp src-address={{ server_ip }} dst-port=3799 comment="icpanel: CoA"
+# /ip firewall filter add chain=input action=accept protocol=tcp src-address={{ server_ip }} dst-port={{ nas.api_port }} comment="icpanel: API"
+{% endautoescape %}

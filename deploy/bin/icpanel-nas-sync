@@ -4,7 +4,7 @@
 #     (22 rate-limited) or limited to SiteSettings.admin_allow_list when it is set
 #   - Alog: the router list in its SQLite metadata (authorised senders on 514), then its Redis cache cleared
 #   - chrony `allow` per router
-#   - restarts FreeRADIUS (it loads clients only at start), and chrony when its config changed
+#   - restarts FreeRADIUS (it loads clients only at start) when the client list changed, chrony when its config did
 # Runs as root. The panel calls it through sudoers with NO arguments: it takes nothing from the caller,
 # and every IP read from the database is validated before use.
 set -Eeuo pipefail
@@ -14,6 +14,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 readonly DB_NAME=icpanel
 readonly CHRONY_FILE=/etc/chrony/conf.d/icpanel.conf
 readonly LOCK_FILE=/run/icpanel-nas-sync.lock
+readonly CLIENTS_STATE=/run/icpanel-nas-sync.clients  # sha256 of the RADIUS client list FreeRADIUS last loaded
 readonly RULE_TAG=icpanel
 readonly ROUTER_UDP_PORTS=1812,1813,514,123  # RADIUS auth/acct, 514 Alog (NAT logs), 123 NTP
 readonly ROUTER_TCP_PORTS=514                         # Alog also accepts syslog over TCP
@@ -128,34 +129,58 @@ sync_chrony() {
   if write_if_changed "${CHRONY_FILE}" "${content}"; then systemctl restart chrony; fi
 }
 
-# Every rule this helper adds carries comment 'icpanel'. Remove them all, then add the current set.
-# Rules added by hand without that comment are left alone.
+# Every rule this helper adds carries comment 'icpanel'. The current set is added first (ufw skips a rule it
+# already has), then tagged rules no longer wanted are removed, so routers and admins are never cut off
+# mid-sync. Rules added by hand without that comment are left alone.
 sync_ufw() {
-  local added line net ip
-  local -a args
-  added=$(ufw show added)
+  local line net ip removed=0
+  local -a want=("allow 80/tcp") args
+  local -A keep=()
+  if (( ${#ALLOW[@]} )); then
+    for net in "${ALLOW[@]}"; do want+=("allow proto tcp from ${net} to any port 22,443"); done
+  else
+    want+=("limit 22/tcp" "allow 443/tcp")
+  fi
+  for ip in "${ROUTER_IPS[@]}"; do
+    want+=("allow proto udp from ${ip} to any port ${ROUTER_UDP_PORTS}"
+           "allow proto tcp from ${ip} to any port ${ROUTER_TCP_PORTS}")
+  done
+
+  for line in "${want[@]}"; do
+    keep[${line}]=1
+    read -ra args <<< "${line}"
+    ufw "${args[@]}" comment "${RULE_TAG}" > /dev/null
+  done
+
   while IFS= read -r line; do
     [[ ${line} == "ufw "*" comment '${RULE_TAG}'" ]] || continue
     line=${line#ufw }
     line=${line% comment \'"${RULE_TAG}"\'}
+    [[ -z ${keep[${line}]:-} ]] || continue
     read -ra args <<< "${line}"
     ufw --force delete "${args[@]}" > /dev/null
-  done <<< "${added}"
+    removed=1
+  done <<< "$(ufw show added)"
 
-  ufw allow 80/tcp comment "${RULE_TAG}" > /dev/null
-  if (( ${#ALLOW[@]} )); then
-    for net in "${ALLOW[@]}"; do
-      ufw allow proto tcp from "${net}" to any port 22,443 comment "${RULE_TAG}" > /dev/null
+  # A wanted rule that ufw prints differently (e.g. 10.0.0.5/24 as 10.0.0.0/24) was just removed: add it back.
+  if (( removed )); then
+    for line in "${want[@]}"; do
+      read -ra args <<< "${line}"
+      ufw "${args[@]}" comment "${RULE_TAG}" > /dev/null
     done
-  else
-    ufw limit 22/tcp comment "${RULE_TAG}" > /dev/null
-    ufw allow 443/tcp comment "${RULE_TAG}" > /dev/null
   fi
-  for ip in "${ROUTER_IPS[@]}"; do
-    ufw allow proto udp from "${ip}" to any port "${ROUTER_UDP_PORTS}" comment "${RULE_TAG}" > /dev/null
-    ufw allow proto tcp from "${ip}" to any port "${ROUTER_TCP_PORTS}" comment "${RULE_TAG}" > /dev/null
-  done
   if [[ $(ufw status) == "Status: active"* ]]; then ufw reload > /dev/null; fi
+}
+
+# FreeRADIUS loads clients (client_query on radius_nas) only at start: restart it only when that list changed,
+# or when it is not running (e.g. a restart failed after the digest was saved). Only a hash is kept on disk.
+sync_freeradius() {
+  local digest
+  digest=$(db_query -c "SELECT id, host(ip), name, radius_secret FROM radius_nas WHERE is_active ORDER BY id" \
+    | sha256sum)
+  if write_if_changed "${CLIENTS_STATE}" "${digest}" || ! systemctl is-active --quiet freeradius; then
+    systemctl restart freeradius
+  fi
 }
 
 main() {
@@ -168,7 +193,7 @@ main() {
   load_allow_list
   sync_ufw
   sync_chrony
-  systemctl restart freeradius
+  sync_freeradius
   sync_alog
   printf 'icpanel-nas-sync: %d active router(s) synced\n' "${#ROUTER_IPS[@]}"
 }

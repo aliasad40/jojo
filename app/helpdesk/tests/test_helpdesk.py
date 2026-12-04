@@ -147,3 +147,26 @@ def test_report_counts_average_and_excel(op_client, op):
     ws = load_workbook(io.BytesIO(r.content)).active
     assert ws["A3"].value == "No internet" and ws["E3"].value == 3.0
     assert AuditLog.objects.filter(action="ticket.report_export").exists()
+
+
+@pytest.mark.django_db
+def test_deactivated_assignee_kept_on_note_only_save(op_client, op):
+    tech = make_user("gone", OPERATOR)
+    t = make_ticket(op, assigned_to=tech)
+    tech.is_active = False
+    tech.save()
+    url = reverse("helpdesk:ticket", args=[t.pk])
+    assert f'value="{tech.pk}" selected' in op_client.get(url).content.decode()
+    op_client.post(url, {"note": "called customer", "status": "", "assigned_to": tech.pk})
+    t.refresh_from_db()
+    assert t.assigned_to == tech and t.updates.get().note == "called customer"
+
+
+@pytest.mark.django_db
+def test_report_shows_zero_average_and_empty_state(op_client, op):
+    html = op_client.get(reverse("helpdesk:report")).content.decode()
+    assert "No tickets in this period." in html
+    now = timezone.now()
+    make_ticket(op, created_at=now - timedelta(minutes=1), status="resolved", resolved_at=now)
+    html = op_client.get(reverse("helpdesk:report")).content.decode()
+    assert "No tickets in this period." not in html and ">0.0<" in html

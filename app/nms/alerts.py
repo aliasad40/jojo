@@ -12,12 +12,14 @@ from nms.models import Alert
 
 @transaction.atomic
 def open_alert(kind, severity, message, nas=None):
-    """Return (alert, created). An alert already open for (kind, nas) is kept with the latest message; only a
-    severity escalation clears notified_at so the alert is sent again."""
+    """Return (alert, created). An alert already open for (kind, nas) is kept with the latest message and severity;
+    only an escalation to critical clears notified_at so the alert is sent again (a downgrade is silent)."""
     alert = Alert.objects.select_for_update().filter(kind=kind, nas=nas, resolved_at__isnull=True).first()
     if alert:
-        if alert.severity != severity and severity == Alert.CRITICAL:
-            alert.severity, alert.message, alert.notified_at = severity, message, None
+        if alert.severity != severity:
+            alert.severity, alert.message = severity, message
+            if severity == Alert.CRITICAL:
+                alert.notified_at = None
             alert.save(update_fields=["severity", "message", "notified_at"])
         elif alert.message != message:
             alert.message = message

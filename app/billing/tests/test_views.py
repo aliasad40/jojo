@@ -63,3 +63,8 @@ def test_manual_invoice_create(client_op, invoice):
     created = Invoice.objects.get(kind="manual")
     assert resp.status_code == 302 and created.total == D("1374") and created.lines.count() == 1
     assert client_op.get(reverse("billing:invoice_create")).status_code == 200
+
+
+def test_detail_shows_line_tax_rates(client_op, invoice):
+    body = client_op.get(reverse("billing:invoice_detail", args=[invoice.pk])).content.decode()
+    assert "@ 19.5%" in body and "@ 15%" in body and "@ 0%" in body

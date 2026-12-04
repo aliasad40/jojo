@@ -21,14 +21,20 @@ fail_state() { state failed "$1"; exit 1; }
 # shellcheck disable=SC2317,SC2329  # invoked via trap cleanup EXIT
 cleanup() { [[ -z ${WORK} ]] || rm -rf "${WORK}"; }
 
-# Download tag v$1 into DIR ($2) and print the extracted release root; empty output when unusable.
+# Download release v$1 into DIR ($2) and print the extracted release root; empty output when unusable.
+# Uses the release asset icpanel-X.tar.gz (prefix icpanel-X/, built by .github/workflows/release.yml) and is
+# checked against that release's SHA256SUMS before extracting. This catches a corrupt or altered download; it
+# does not protect against a compromised GitHub account (both files come from there): that needs a signature
+# made with a key the owner holds offline (a later step).
 fetch_release() {
   local version=$1 dir=$2 rel
-  curl -fsSL --max-time 180 -o "${dir}/rel.tar.gz" \
-    "https://github.com/${REPO}/archive/refs/tags/v${version}.tar.gz" || return 0
-  tar -xzf "${dir}/rel.tar.gz" -C "${dir}" || return 0
-  rm -f "${dir}/rel.tar.gz"
-  rel=$(find "${dir}" -mindepth 1 -maxdepth 1 -type d | head -1)
+  local base="https://github.com/${REPO}/releases/download/v${version}" tarball="icpanel-${version}.tar.gz"
+  curl -fsSL --max-time 180 -o "${dir}/${tarball}" "${base}/${tarball}" || return 0
+  curl -fsSL --max-time 60 -o "${dir}/SHA256SUMS" "${base}/SHA256SUMS" || return 0
+  (cd "${dir}" && sha256sum --check --strict --status SHA256SUMS) || { warn "${tarball}: checksum mismatch"; return 0; }
+  tar -xzf "${dir}/${tarball}" -C "${dir}" || return 0
+  rm -f "${dir}/${tarball}" "${dir}/SHA256SUMS"
+  rel="${dir}/icpanel-${version}"
   [[ -n ${rel} && -f ${rel}/install.sh && -f ${rel}/installer/update.sh && -f ${rel}/app/manage.py \
     && -f ${rel}/VERSION ]] || return 0
   [[ $(tr -d '[:space:]' < "${rel}/VERSION") == "${version}" ]] || return 0
@@ -67,7 +73,7 @@ main() {
   state running "Downloading ${version}"
   local rel
   rel=$(fetch_release "${version}" "${WORK}")
-  [[ -n ${rel} ]] || fail_state "release ${version} could not be downloaded or is incomplete"
+  [[ -n ${rel} ]] || fail_state "release ${version} could not be downloaded, failed its checksum or is incomplete"
 
   # Rollback point, taken before anything changes: the installed release (its update path puts back the
   # system files the new one replaces) and a database snapshot that needs no backup key.
@@ -76,7 +82,7 @@ main() {
   install -d -m 0700 -o root -g root "${ROLLBACK_DIR}"
   local oldrel
   oldrel=$(fetch_release "${old}" "${ROLLBACK_DIR}")
-  [[ -n ${oldrel} ]] || fail_state "the installed release ${old} could not be downloaded (rollback point); nothing changed"
+  [[ -n ${oldrel} ]] || fail_state "the installed release ${old} could not be downloaded or verified (rollback point); nothing changed"
   diff -rq --exclude=__pycache__ "${oldrel}/installer" "${ICPANEL_HOME}/installer" > /dev/null \
     || warn "installed scripts differ from release ${old}; a rollback installs release ${old}"
   (umask 077 && cd / && runuser -u postgres -- pg_dump -Fc "${DB_NAME}" > "${DB_SNAPSHOT}")

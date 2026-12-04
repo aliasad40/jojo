@@ -24,7 +24,7 @@
       {% url 'nms:status' as u_nms %}{% url 'customers:list' as u_customers %}{% url 'customers:packages' as u_packages %}{% url 'radius:online' as u_online %}{% url 'billing:invoices' as u_billing %}{% url 'billing:finance' as u_finance %}{% url 'helpdesk:tickets' as u_helpdesk %}{% url 'compliance:home' as u_compliance %}
       <div class="nav-group">Main</div>
       <a class="nav-link {% if url == 'dashboard' %}active{% endif %}" href="{% url 'nms:dashboard' %}"><i class="bi bi-speedometer2" aria-hidden="true"></i><span>Dashboard</span></a>
-      {% if u_customers and is_operator or u_customers and is_compliance %}<a class="nav-link {% if ns == 'customers' and url != 'packages' %}active{% endif %}" href="{{ u_customers }}"><i class="bi bi-people" aria-hidden="true"></i><span>Customers</span></a>{% endif %}
+      {% if u_customers and is_operator or u_customers and is_compliance %}<a class="nav-link {% if ns == 'customers' and url|slice:':7' != 'package' %}active{% endif %}" href="{{ u_customers }}"><i class="bi bi-people" aria-hidden="true"></i><span>Customers</span></a>{% endif %}
       {% if is_operator and u_online %}<a class="nav-link {% if url == 'online' %}active{% endif %}" href="{{ u_online }}"><i class="bi bi-wifi" aria-hidden="true"></i><span>Online Users</span></a>{% endif %}
       {% url 'radius:attempts' as u_attempts %}{% if is_operator and u_attempts %}<a class="nav-link {% if url == 'attempts' %}active{% endif %}" href="{{ u_attempts }}"><i class="bi bi-key" aria-hidden="true"></i><span>Login Attempts</span></a>{% endif %}
       {% if is_operator and u_helpdesk %}<a class="nav-link {% if ns == 'helpdesk' %}active{% endif %}" href="{{ u_helpdesk }}"><i class="bi bi-headset" aria-hidden="true"></i><span>Helpdesk</span></a>{% endif %}
@@ -41,10 +41,10 @@
       {% if is_admin %}<a class="nav-link {% if ns == 'radius' and url != 'online' and url != 'attempts' %}active{% endif %}" href="{% url 'radius:routers' %}"><i class="bi bi-router" aria-hidden="true"></i><span>NAS</span></a>{% endif %}
 
       {% if is_admin %}<div class="nav-group">Admin</div>
-      {% if u_packages %}<a class="nav-link {% if url == 'packages' %}active{% endif %}" href="{{ u_packages }}"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Packages</span></a>{% endif %}
-      <a class="nav-link {% if ns == 'core' and url != 'users' and url != 'audit' and url != 'about' and url != 'staff' %}active{% endif %}" href="{% url 'core:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span></a>
+      {% if u_packages %}<a class="nav-link {% if ns == 'customers' and url|slice:':7' == 'package' %}active{% endif %}" href="{{ u_packages }}"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Packages</span></a>{% endif %}
+      <a class="nav-link {% if ns == 'core' and url|slice:':4' != 'user' and url != 'audit' and url != 'about' and url != 'staff' %}active{% endif %}" href="{% url 'core:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span></a>
       {% url 'core:staff' as u_staff %}{% if u_staff %}<a class="nav-link {% if url == 'staff' %}active{% endif %}" href="{{ u_staff }}"><i class="bi bi-people-fill" aria-hidden="true"></i><span>Staff (HR)</span></a>{% endif %}
-      <a class="nav-link {% if url == 'users' %}active{% endif %}" href="{% url 'core:users' %}"><i class="bi bi-person-badge" aria-hidden="true"></i><span>Users</span></a>
+      <a class="nav-link {% if ns == 'core' and url|slice:':4' == 'user' %}active{% endif %}" href="{% url 'core:users' %}"><i class="bi bi-person-badge" aria-hidden="true"></i><span>Users</span></a>
       <a class="nav-link {% if url == 'audit' %}active{% endif %}" href="{% url 'core:audit' %}"><i class="bi bi-journal-text" aria-hidden="true"></i><span>Audit Log</span></a>
       {% endif %}
       {% endwith %}

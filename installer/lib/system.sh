@@ -12,7 +12,10 @@ step_system() {
   # 0751: the panel (group) lists backups; nginx may open a file by name (X-Accel-Redirect downloads).
   install -d -m 0751 -o root -g icpanel "${BACKUP_DIR}"
   install -d -m 0755 -o icpanel -g icpanel "${STATIC_DIR}" "${MEDIA_DIR}" "${MEDIA_DIR}/branding"
-  install -d -m 0750 -o icpanel -g icpanel "${ARCHIVE_DIR}"
+  # Archives are plaintext IPDR: not world-readable. Group www-data (setgid: new files inherit it) so nginx can send
+  # them (X-Accel-Redirect /protected-archives/); build_archive makes each file 0640.
+  install -d -m 2750 -o icpanel -g www-data "${ARCHIVE_DIR}"
+  find "${ARCHIVE_DIR}" -maxdepth 1 -name 'icpanel-archive-*' -type f -exec chgrp www-data {} + -exec chmod 0640 {} +
   # Auto-update: the hourly check (as icpanel) writes update-status.json here; the panel reads it.
   install -d -m 0750 -o icpanel -g icpanel "${DATA_DIR}/state"
   # Settings > Backup > Restore uploads (backup and key); the root helper moves them out before use.

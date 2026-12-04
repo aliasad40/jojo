@@ -8,8 +8,14 @@ from pathlib import Path
 from django.conf import settings
 from django.utils import timezone
 
+from core.audit import audit
+from core.models import AuditLog
+
 GENESIS = "0" * 64
 MIN_RETENTION_DAYS = 400  # PECA 2016 s.32 minimum (1 year) plus margin; never lower
+# External anchor: the chain head is also written to the append-only AuditLog, so truncating the manifest's tail
+# or rewriting the whole chain no longer verifies. A reset (go-live IPDR purge) starts a new anchor series.
+ANCHOR, ANCHOR_RESET = "integrity.anchor", "integrity.anchor_reset"
 
 
 def retention_days():
@@ -54,9 +60,47 @@ def append_entries(path, entries):
             prev = line_hash(line)
 
 
-def verify(path):
-    """Problems found: broken chain, changed file, or a missing file not yet past retention."""
+def anchor(path, day):
+    """Record the manifest head (line count + hash of the last line) after `day` was appended."""
+    lines = read_lines(path)
+    audit(None, ANCHOR, after={"date": str(day), "lines": len(lines), "head": line_hash(lines[-1])})
+
+
+def reset_anchor(reason):
+    audit(None, ANCHOR_RESET, after={"reason": reason})
+
+
+def check_anchors(lines):
+    """Problems: manifest shorter than / different from the last anchored head, or an anchored day missing."""
+    reset = AuditLog.objects.filter(action=ANCHOR_RESET).order_by("-pk").values_list("pk", flat=True).first()
+    anchors = AuditLog.objects.filter(action=ANCHOR, pk__gt=reset or 0).order_by("pk").values_list("after", flat=True)
+    anchors = [a for a in anchors if isinstance(a, dict)]
+    if not anchors:
+        return []
     problems = []
+    last = anchors[-1]
+    n = last.get("lines", 0)
+    if not 0 < n <= len(lines) or line_hash(lines[n - 1]) != last.get("head"):
+        problems.append(f"manifest head does not match the anchor of {last.get('date')} "
+                        f"({len(lines)} lines, anchored {n}): truncated or rewritten")
+    elif len(lines) > n:
+        problems.append(f"{len(lines) - n} manifest line(s) after the last anchor ({last.get('date')}) "
+                        "are not anchored")
+    present = set()
+    for line in lines:
+        try:
+            present.add(json.loads(line).get("date"))
+        except ValueError:
+            pass
+    missing = sorted({a.get("date") for a in anchors} - present)
+    if missing:
+        problems.append(f"anchored day(s) missing from the manifest: {', '.join(missing)}")
+    return problems
+
+
+def verify(path):
+    """Problems found: broken chain, changed file, a missing file not yet past retention, or an anchor mismatch."""
+    problems = check_anchors(read_lines(path))
     expired_before = timezone.localdate() - timedelta(days=retention_days())
     prev = GENESIS
     for n, line in enumerate(read_lines(path), start=1):

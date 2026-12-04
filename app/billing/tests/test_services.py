@@ -229,3 +229,46 @@ def test_invoice_html_context(site, make_service, radius, operator):
         assert render_invoice_pdf(inv).startswith(b"%PDF")
     except (ImportError, OSError):
         pytest.skip("WeasyPrint/Pango not available on this machine")
+
+
+def test_fine_pickup_locks_paid_invoices(site, make_service, radius, operator, monkeypatch):
+    from django.db.models import QuerySet
+
+    site.late_fine_amount = D("100")
+    site.save()
+    svc = make_service()
+    act = services.activate_service(svc, operator, now=T0)
+    services.record_payment(act, act.total, "cash", "", operator, now=T0 + 3 * DAY)  # paid late
+    locked, original = [], QuerySet.select_for_update
+
+    def spy(self, *args, **kwargs):
+        locked.append(self.model)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(QuerySet, "select_for_update", spy)
+    ren = services.generate_renewals(now=T0 + 26 * DAY)[0]
+    assert Invoice in locked  # SQLite ignores FOR UPDATE, so check the lock is requested
+    assert ren.lines.filter(item_type__code="FINE").count() == 1
+
+
+def test_reprice_renewal_after_package_change(site, make_service, radius, operator):
+    svc = make_service("1000.00")
+    services.activate_service(svc, operator, now=T0)
+    ren = services.generate_renewals(now=T0 + 26 * DAY)[0]
+    assert services.reprice_renewal(svc, operator, now=T0 + 40 * DAY) is None  # period already started
+    svc.package.price = D("2000.00")
+    svc.package.save()
+    svc.refresh_from_db()
+    new = services.reprice_renewal(svc, operator, now=T0 + 27 * DAY)
+    ren.refresh_from_db()
+    assert ren.status == "void" and new.status == "unpaid" and new.total > ren.total
+    assert (new.period_from, new.period_to) == (ren.period_from, ren.period_to)
+
+
+def test_invoice_shows_rates_copied_at_issue(site, make_service, radius, operator):
+    from billing.models import InvoiceItemType
+
+    inv = services.activate_service(make_service(), operator, now=T0)
+    InvoiceItemType.objects.filter(code="PKG").update(prov_tax_rate=D("0.16"), adv_tax_rate=D("0.10"))
+    html = render_invoice_html(inv, for_pdf=True)
+    assert "@ 19.5%" in html and "@ 15%" in html and "@ 16%" not in html
