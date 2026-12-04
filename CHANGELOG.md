@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-04
+
+### Added
+- Login Attempts page (Operator): every PPPoE login with username, typed password (PAP logins only; CHAP and
+  MS-CHAP never send it), accepted/rejected, the reason (wrong password, user not found, account not active,
+  already connected, MAC binding), MAC and router. Kept 90 days.
+
 ## [1.0.2] - 2026-12-03
 
 ### Fixed
