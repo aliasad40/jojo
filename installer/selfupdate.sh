@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Self-update to a GitHub release tag, with auto-rollback. Runs as root in the transient unit
 # icpanel-selfupdate (started by icpanel-service-control self-update), so update.sh stopping icpanel-web
-# does not kill it. Steps: download the tag tarball, snapshot the current code, back up (the rollback
-# point), apply the new release, health-check; on failure put the old code + database back and restart.
+# does not kill it. Steps: download the new and the installed release, snapshot the database, back up,
+# apply the new release, health-check; on failure put the database back, then re-run the installed
+# release's update path (code, root helper, sudoers, units, nginx, FreeRADIUS) and report what worked.
 set -Eeuo pipefail
 
 LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/lib" && pwd)
@@ -11,8 +12,8 @@ LIB_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/lib" && pwd)
 
 readonly REPO="aliasad40/jojo"
 readonly STATE=/run/icpanel-update.state
-readonly ROLLBACK_DIR="${DATA_DIR}/rollback"
-readonly BACKUP_KEY=/root/icpanel-backup-key.txt
+readonly ROLLBACK_DIR="${DATA_DIR}/rollback"  # root only: holds a plaintext database dump while it is needed
+readonly DB_SNAPSHOT="${ROLLBACK_DIR}/db.dump"
 WORK=""
 
 state() { printf '%s %s\n' "$1" "$2" > "${STATE}"; chmod 0644 "${STATE}" 2> /dev/null || true; }
@@ -20,60 +21,106 @@ fail_state() { state failed "$1"; exit 1; }
 # shellcheck disable=SC2317,SC2329  # invoked via trap cleanup EXIT
 cleanup() { [[ -z ${WORK} ]] || rm -rf "${WORK}"; }
 
+# Download tag v$1 into DIR ($2) and print the extracted release root; empty output when unusable.
+fetch_release() {
+  local version=$1 dir=$2 rel
+  curl -fsSL --max-time 180 -o "${dir}/rel.tar.gz" \
+    "https://github.com/${REPO}/archive/refs/tags/v${version}.tar.gz" || return 0
+  tar -xzf "${dir}/rel.tar.gz" -C "${dir}" || return 0
+  rm -f "${dir}/rel.tar.gz"
+  rel=$(find "${dir}" -mindepth 1 -maxdepth 1 -type d | head -1)
+  [[ -n ${rel} && -f ${rel}/install.sh && -f ${rel}/installer/update.sh && -f ${rel}/app/manage.py \
+    && -f ${rel}/VERSION ]] || return 0
+  [[ $(tr -d '[:space:]' < "${rel}/VERSION") == "${version}" ]] || return 0
+  printf '%s' "${rel}"
+}
+
+# As restore.sh: every icpanel unit and timer, except this one (it would stop itself).
+stop_panel() {
+  local units
+  units=$(systemctl list-units --all --plain --no-legend 'icpanel-*' \
+    | awk '$1 != "icpanel-selfupdate.service" && $1 != "icpanel-restore.service" {print $1}')
+  # shellcheck disable=SC2086  # unit names have no spaces
+  [[ -z ${units} ]] || systemctl stop ${units}
+  systemctl stop freeradius
+}
+
+# Our own dump (root-only, taken minutes ago), so it loads as postgres like backup.sh dumps it; owners are kept.
+# A fresh database, not pg_restore --clean: --clean leaves the tables the new release's migrations added.
+restore_db_snapshot() {
+  (cd / && runuser -u postgres -- dropdb --if-exists --force "${DB_NAME}") \
+    && (cd / && runuser -u postgres -- createdb -O "${DB_USER}" -E UTF8 -T template0 "${DB_NAME}") \
+    && (cd / && runuser -u postgres -- pg_restore --exit-on-error --single-transaction -d "${DB_NAME}") \
+      < "${DB_SNAPSHOT}"
+}
+
 main() {
   [[ ${EUID} -eq 0 ]] || die "Run as root"
-  local version=${1:-}
+  local version=${1:-} old
   [[ ${version} =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || fail_state "bad version"
+  old=$(tr -d '[:space:]' < "${ICPANEL_HOME}/VERSION")
+  [[ ${old} =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || fail_state "installed version '${old}' is not a release; update by hand"
   trap cleanup EXIT
   trap 'state failed "Update error (journalctl -u icpanel-selfupdate)"' ERR
 
   WORK=$(mktemp -d "${DATA_DIR}/.selfupdate.XXXXXX")
   state running "Downloading ${version}"
-  curl -fsSL --max-time 180 -o "${WORK}/rel.tar.gz" \
-    "https://github.com/${REPO}/archive/refs/tags/v${version}.tar.gz"
-  tar -xzf "${WORK}/rel.tar.gz" -C "${WORK}"
   local rel
-  rel=$(find "${WORK}" -mindepth 1 -maxdepth 1 -type d | head -1)
-  [[ -f ${rel}/install.sh && -f ${rel}/app/manage.py && -f ${rel}/VERSION ]] || fail_state "release ${version} is incomplete"
-  [[ $(tr -d '[:space:]' < "${rel}/VERSION") == "${version}" ]] || fail_state "release VERSION does not match ${version}"
+  rel=$(fetch_release "${version}" "${WORK}")
+  [[ -n ${rel} ]] || fail_state "release ${version} could not be downloaded or is incomplete"
 
-  # Snapshot the running code so a failed update can be put back exactly.
+  # Rollback point, taken before anything changes: the installed release (its update path puts back the
+  # system files the new one replaces) and a database snapshot that needs no backup key.
   state running "Preparing rollback point"
   rm -rf "${ROLLBACK_DIR}"
-  mkdir -p "${ROLLBACK_DIR}"
-  cp -a "${ICPANEL_HOME}/app" "${ICPANEL_HOME}/installer" "${ICPANEL_HOME}/VERSION" \
-    "${ICPANEL_HOME}/requirements.txt" "${ROLLBACK_DIR}/"
+  install -d -m 0700 -o root -g root "${ROLLBACK_DIR}"
+  local oldrel
+  oldrel=$(fetch_release "${old}" "${ROLLBACK_DIR}")
+  [[ -n ${oldrel} ]] || fail_state "the installed release ${old} could not be downloaded (rollback point); nothing changed"
+  diff -rq --exclude=__pycache__ "${oldrel}/installer" "${ICPANEL_HOME}/installer" > /dev/null \
+    || warn "installed scripts differ from release ${old}; a rollback installs release ${old}"
+  (umask 077 && cd / && runuser -u postgres -- pg_dump -Fc "${DB_NAME}" > "${DB_SNAPSHOT}")
 
-  # Encrypted backup = the data rollback point (pre-update schema, restored under the old code).
+  # Encrypted backup as well (off-site copy, restorable with the backup key).
   state running "Backing up"
   "${ICPANEL_HOME}/installer/backup.sh"
-  local backup
-  backup=$(find "${BACKUP_DIR}" -maxdepth 1 -name 'icpanel-*.tar.age' -printf '%T@ %p\n' \
-    | sort -nr | head -1 | cut -d' ' -f2-)
 
   # Apply the new release and verify it.
   state running "Installing ${version}"
   if "${rel}/installer/update.sh" && "${ICPANEL_HOME}/installer/healthcheck.sh"; then
+    rm -rf "${ROLLBACK_DIR}"  # no plaintext dump left behind
     state "done" "Updated to ${version}"
     trap - ERR
     exit 0
   fi
 
-  # Rollback: old code first (so migrate uses the old migration set), then the pre-update database.
+  # Rollback: the pre-update database first (panel stopped), then the old release's update path, whose
+  # migrate is a no-op on that schema. It cannot start another self-update: icpanel-service-control refuses
+  # one while this unit runs, and install.sh --update never starts one. Each failure is reported, none hidden.
   trap - ERR
   state running "Update failed - rolling back"
-  rsync -a --delete "${ROLLBACK_DIR}/app/" "${ICPANEL_HOME}/app/"
-  rsync -a --delete "${ROLLBACK_DIR}/installer/" "${ICPANEL_HOME}/installer/"
-  install -m 0644 "${ROLLBACK_DIR}/VERSION" "${ICPANEL_HOME}/VERSION"
-  install -m 0644 "${ROLLBACK_DIR}/requirements.txt" "${ICPANEL_HOME}/requirements.txt"
-  "${ICPANEL_HOME}/venv/bin/pip" install --disable-pip-version-check --no-input -q \
-    -r "${ICPANEL_HOME}/requirements.txt" || true
-  if [[ -n ${backup} && -f ${BACKUP_KEY} ]]; then
-    "${ICPANEL_HOME}/installer/restore.sh" --yes "${backup}" "${BACKUP_KEY}" || true
+  local problems=()
+  stop_panel || warn "could not stop every panel service"
+  if restore_db_snapshot; then
+    log "Database restored from ${DB_SNAPSHOT}"
   else
-    systemctl restart icpanel-web.service icpanel-nms.service freeradius.service 2> /dev/null || true
+    problems+=("database NOT restored (snapshot kept: ${DB_SNAPSHOT})")
   fi
-  state failed "Update to ${version} failed; rolled back to the previous version"
+  if (( ${#problems[@]} )); then
+    # Old code would migrate a broken database; keep what was installed and only bring services back.
+    problems+=("version ${version} still installed")
+    systemctl start freeradius icpanel-web.service icpanel-nms.service 'icpanel-*.timer' || true
+  elif ! "${oldrel}/installer/update.sh"; then
+    problems+=("reinstall of ${old} failed (journalctl -u icpanel-selfupdate)")
+    systemctl start freeradius icpanel-web.service icpanel-nms.service 'icpanel-*.timer' || true
+  fi
+
+  if (( ${#problems[@]} )); then
+    state failed "Update to ${version} failed; rollback INCOMPLETE:$(printf ' %s;' "${problems[@]}")"
+  else
+    rm -rf "${ROLLBACK_DIR}"
+    state failed "Update to ${version} failed; rolled back to ${old} (database and system files)"
+  fi
   exit 1
 }
 

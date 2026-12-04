@@ -55,6 +55,23 @@ def test_check_auto_applies_when_enabled(settings, tmp_path):
     assert ("self-update", "1.1.0") in [c.args for c in sc.call_args_list]
 
 
+
+@pytest.mark.django_db
+def test_auto_apply_skips_a_version_that_failed(settings, tmp_path):
+    settings.ICPANEL_STATE_DIR = tmp_path
+    settings.ICPANEL_UPDATE_STATE = tmp_path / "update.state"
+    settings.ICPANEL_UPDATE_STATE.write_text("failed Update to 1.1.0 failed; rolled back to 1.0.0\n")
+    SiteSettings.objects.update_or_create(pk=1, defaults={"auto_update": True})
+    with mock.patch("core.updater.current_version", return_value="1.0.0"), \
+         mock.patch("core.updater.fetch_latest", return_value={"version": "1.1.0", "notes": "n", "url": "u"}), \
+         mock.patch("core.utils.service_control", return_value=(True, "started")) as sc:
+        assert updater.check()["available"]
+        sc.assert_not_called()
+        settings.ICPANEL_UPDATE_STATE.write_text("failed Update to 1.0.9 failed; rolled back\n")
+        updater.check()
+    assert ("self-update", "1.1.0") in [c.args for c in sc.call_args_list]
+
+
 def test_read_status_not_stale_after_update(settings, tmp_path, monkeypatch):
     settings.ICPANEL_STATE_DIR = tmp_path
     updater.write_status({"current": "1.0.0", "latest": "1.0.1", "available": True})

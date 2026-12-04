@@ -157,7 +157,8 @@ def check_radius():
     if not _active("freeradius"):
         open_alert("radius_down", CRITICAL, "RADIUS down: freeradius service is not active")
     else:
-        toggle("radius_down", not selftest(), CRITICAL, "RADIUS down: self-test login failed")
+        # Second try: one reply slower than radclient's 3 s timeout is a slow server, not a down one.
+        toggle("radius_down", not (selftest() or selftest()), CRITICAL, "RADIUS down: self-test login failed")
 
 
 def check_disk(site):
@@ -170,10 +171,22 @@ def check_disk(site):
         toggle("disk", pct >= site.rule("disk_warning_percent"), WARNING, msg)
 
 
+SERVER_CLOCK_MAX_OFFSET = 5  # seconds; chrony keeps a synced server within milliseconds
+
+
 def check_server_clock():
-    proc = _run(["chronyc", "tracking"])
-    ok = proc is not None and proc.returncode == 0 and re.search(r"Leap status\s*:\s*Normal", proc.stdout)
-    toggle("server_clock", not ok, CRITICAL, "Server clock not synchronised upstream (chrony)")
+    """Synced upstream AND close to it: chrony says "Normal" while it slowly slews away an hours-wrong clock."""
+    proc = _run(["chronyc", "-n", "tracking"])
+    out = proc.stdout if proc is not None and proc.returncode == 0 else ""
+    offset = re.search(r"System time\s*:\s*([\d.]+) seconds (fast|slow)", out)
+    local = re.search(r"Reference ID\s*:\s*(7F7F0101|LOCAL)", out)  # locked to its own clock, not upstream
+    if not re.search(r"Leap status\s*:\s*Normal", out) or local:
+        msg = "Server clock not synchronised upstream (chrony)"
+    elif offset is None or float(offset[1]) > SERVER_CLOCK_MAX_OFFSET:
+        msg = f"Server clock is {offset[1] if offset else '?'} s {offset[2] if offset else 'off'} of NTP time (chrony)"
+    else:
+        msg = ""
+    toggle("server_clock", bool(msg), CRITICAL, msg or "Server clock synchronised")
 
 
 def check_backup(site):

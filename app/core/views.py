@@ -11,6 +11,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
+from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.core.paginator import Paginator
@@ -47,7 +48,7 @@ from core.forms import (
 )
 from core.management.commands.cleanup_data import CATEGORIES, CATEGORY_LABELS
 from core.models import THEMES, AuditLog, SiteSettings, StaffProfile
-from core.roles import ADMIN, ALL_ROLES, has_role, role_required
+from core.roles import ADMIN, ALL_ROLES, role_required
 from core.updater import read_status
 from core.utils import SERVICES, client_ip, run_nas_sync, service_control, service_states
 from core.version import current_version
@@ -374,6 +375,8 @@ def _save_restore_upload(form):
 
 @role_required(ADMIN)
 def backup_restore(request):
+    if not request.user.is_superuser:  # a restore replaces users and the audit log
+        raise PermissionDenied
     backups = backup_files()
     form = RestoreForm(request.POST or None, request.FILES or None, user=request.user, backups=backups)
     if request.method == "POST" and form.is_valid():
@@ -403,11 +406,11 @@ def backup_restore_progress(request):
 
 
 def restore_upload_auth(request):
-    """nginx auth_request for the restore URL: a POST (up to 5 GB) is read only for an Admin session.
+    """nginx auth_request for the restore URL: a POST (up to 5 GB) is read only for a superuser session.
 
     Without it nginx buffers the whole body to disk before Django sees the request, for anyone.
     """
-    if request.headers.get("X-Original-Method") != "POST" or has_role(request.user, ADMIN):
+    if request.headers.get("X-Original-Method") != "POST" or request.user.is_superuser:
         return HttpResponse(status=204)
     return HttpResponse(status=403)
 
@@ -523,6 +526,14 @@ def _user_snapshot(user):
     return snapshot(user, USER_FIELDS)
 
 
+def _managed_user(request, pk):
+    """The target user; only a superuser may change a superuser (else an Admin could reset its password and log in)."""
+    user = get_object_or_404(User, pk=pk)
+    if user.is_superuser and not request.user.is_superuser:
+        raise PermissionDenied
+    return user
+
+
 @role_required(ADMIN)
 def users(request):
     rows = User.objects.prefetch_related("groups").select_related("staff").order_by("username")
@@ -546,7 +557,7 @@ def user_new(request):
 
 @role_required(ADMIN)
 def user_edit(request, pk):
-    user = get_object_or_404(User, pk=pk)
+    user = _managed_user(request, pk)
     was_superuser = user.is_superuser  # is_valid() copies the posted value onto the instance
     form = _superuser_gate(request, UserEditForm(request.POST or None, instance=user, initial={"role": role_of(user)}))
     hform = _hr_form(request, user)
@@ -574,7 +585,7 @@ def user_edit(request, pk):
 @role_required(ADMIN)
 @require_POST
 def user_toggle(request, pk):
-    user = get_object_or_404(User, pk=pk)
+    user = _managed_user(request, pk)
     if user == request.user:
         messages.error(request, "You cannot deactivate yourself.")
     elif is_last_admin(user):
@@ -591,7 +602,7 @@ def user_toggle(request, pk):
 
 @role_required(ADMIN)
 def user_password(request, pk):
-    user = get_object_or_404(User, pk=pk)
+    user = _managed_user(request, pk)
     form = UserPasswordForm(user, request.POST or None)
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():

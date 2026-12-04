@@ -178,9 +178,28 @@ def test_server_clock(site):
     with mock.patch.object(rules, "_run", return_value=proc(0, "Leap status     : Not synchronised\n")):
         rules.check_server_clock()
     assert is_open("server_clock")
-    with mock.patch.object(rules, "_run", return_value=proc(0, "Leap status     : Normal\n")):
+    ok = "Reference ID    : B97DBE7B (185.125.190.123)\nSystem time     : 0.000945 seconds fast of NTP time\n"
+    with mock.patch.object(rules, "_run", return_value=proc(0, ok + "Leap status     : Normal\n")):
         rules.check_server_clock()
     assert not is_open("server_clock")
+
+
+def test_server_clock_far_off_or_local_alerts(site):
+    far = "Reference ID    : B97DBE7B\nSystem time     : 11940.5 seconds fast of NTP time\nLeap status     : Normal\n"
+    with mock.patch.object(rules, "_run", return_value=proc(0, far)):
+        rules.check_server_clock()
+    assert "11940.5 s fast" in Alert.objects.get(kind="server_clock", resolved_at__isnull=True).message
+    local = "Reference ID    : 7F7F0101 ()\nSystem time     : 0.0 seconds slow of NTP time\nLeap status     : Normal\n"
+    with mock.patch.object(rules, "_run", return_value=proc(0, local)):
+        rules.check_server_clock()
+    assert "not synchronised" in Alert.objects.get(kind="server_clock", resolved_at__isnull=True).message
+
+
+def test_radius_one_slow_reply_is_not_down(site):
+    answers = iter([False, True])
+    with mock.patch.object(rules, "_run", return_value=proc(0)), fake_services(selftest=lambda: next(answers)):
+        rules.check_radius()
+    assert not is_open("radius_down")
 
 
 def _touch(path, age_hours):

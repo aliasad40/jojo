@@ -362,6 +362,9 @@ def _suspend(request, service):
 
 def _resume(request, service):
     _require(service.status == Service.STATUS_SUSPENDED, "Only a suspended service can be resumed.")
+    if service.expires_at and service.expires_at <= timezone.now():
+        _set_status(service, Service.STATUS_EXPIRED)
+        return messages.WARNING, "The period ran out during the suspension: service is now expired. Use Reactivate."
     _set_status(service, Service.STATUS_ACTIVE)
     return messages.SUCCESS, "Service resumed."
 
@@ -444,6 +447,33 @@ def customer_action(request, pk, action):
     else:
         audit(request, f"service.{action}", obj=service, before=before, after=_service_state(service))
         messages.add_message(request, level, text)
+    return redirect("customers:profile", pk=pk)
+
+
+@require_POST
+@role_required(ADMIN)
+def customer_reopen(request, pk):
+    """Undo Close. The service gets back only what was paid for: a period still running, else Expired/Activate."""
+    service = get_object_or_404(Service.objects.select_related("customer", "package", "nas"), customer_id=pk)
+    before = _service_state(service)
+    with transaction.atomic():
+        service = Service.objects.select_for_update().select_related("customer", "package", "nas").get(pk=service.pk)
+        if service.customer.status != "closed":
+            messages.error(request, "This account is not closed.")
+            return redirect("customers:profile", pk=pk)
+        service.customer.status = Customer.STATUS_ACTIVE
+        service.customer.save(update_fields=["status"])
+        if service.activated_at is None:
+            status = Service.STATUS_DISABLED  # never activated: the normal Activate button (and invoice) follows
+        elif service.expires_at and service.expires_at > timezone.now():
+            status = Service.STATUS_ACTIVE  # that period was billed already
+        else:
+            status = Service.STATUS_EXPIRED  # Reactivate bills a new period
+        service.status = status
+        service.save(update_fields=["status"])
+        sync_service(service)
+        audit(request, "customer.reopen", obj=service, before=before, after=_service_state(service))
+    messages.success(request, f"Account reopened. Service is {service.get_status_display().lower()}.")
     return redirect("customers:profile", pk=pk)
 
 

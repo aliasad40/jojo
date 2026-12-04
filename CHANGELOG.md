@@ -4,6 +4,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-04
+
+### Added
+- Reopen account (Admin) for a closed customer. The service comes back as active only while an already billed
+  period is still running; otherwise it is expired (Reactivate bills a new period) or waits for Activate.
+
+### Fixed
+- Security: an Admin who is not a superuser can no longer reset a superuser's password, edit or deactivate a
+  superuser, or restore a backup (a restore replaces users and the audit log).
+- Failed self-update rollback: the rollback no longer stops itself; the database is put back from a snapshot
+  taken just before the update (no backup key needed) and the previous release is reinstalled, system files
+  included. An incomplete rollback is reported as such. A version that failed is not auto-retried every hour.
+- Updates and restores can no longer run at the same time; self-update refuses older versions.
+- Server clock: alert (and health-check warning) when the clock is more than 5 s off NTP or runs on its own
+  local clock, not only when unsynchronised. chrony gets plain-NTP fallback servers and steps large offsets.
+- No false "RADIUS down" alert from one slow self-test reply; a failed self-test now logs radclient's output.
+- Annex-A searches also find NAT logs of routers that were deleted or changed IP, and a result cut off at the
+  row limit is flagged even with "Only unattributed".
+- Resuming a service whose period ran out during the suspension makes it expired instead of active.
+- Login Attempts no longer stores the password of accepted logins (existing ones are erased).
+- The 400-day retention job can delete old integrity CSVs (it failed with a permission error).
+
 ## [1.0.3] - 2026-12-04
 
 ### Added

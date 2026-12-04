@@ -42,8 +42,10 @@ finish() {
 
 stop_panel() {
   local units
-  # Not icpanel-restore.service: a restore started from the panel runs in that unit (it would stop itself).
-  units=$(systemctl list-units --all --plain --no-legend 'icpanel-*' | awk '$1 != "icpanel-restore.service" {print $1}')
+  # Not the units this may run in (it would stop itself): icpanel-restore (a restore started from the panel)
+  # and icpanel-selfupdate (selfupdate.sh's rollback).
+  units=$(systemctl list-units --all --plain --no-legend 'icpanel-*' \
+    | awk '$1 != "icpanel-restore.service" && $1 != "icpanel-selfupdate.service" {print $1}')
   # shellcheck disable=SC2086  # unit names have no spaces
   [[ -z ${units} ]] || systemctl stop ${units}
   systemctl stop freeradius

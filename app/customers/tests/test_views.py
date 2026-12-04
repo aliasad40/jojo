@@ -194,3 +194,41 @@ def test_contract_print_and_pdf(login, make_customer, site, monkeypatch):
                                     status="draft")
     assert client.get(reverse("customers:contract", args=[draft.pk])).status_code == 404
     assert login("Compliance").get(reverse("customers:contract", args=[customer.pk])).status_code == 403
+
+
+@pytest.mark.django_db
+def test_resume_after_period_ran_out_expires(login, make_customer, run):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    customer = make_customer()
+    Service.objects.filter(pk=customer.service.pk).update(status="suspended",
+                                                          expires_at=timezone.now() - timedelta(days=1))
+    login("Operator").post(reverse("customers:action", args=[customer.pk, "resume"]))
+    assert Service.objects.get().status == "expired"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("activated, days_left, expected", [
+    (False, None, "disabled"), (True, 5, "active"), (True, -1, "expired")])
+def test_reopen_closed_account(login, make_customer, run, activated, days_left, expected):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    customer = make_customer()
+    now = timezone.now()
+    Service.objects.filter(pk=customer.service.pk).update(
+        status="disabled", activated_at=now - timedelta(days=40) if activated else None,
+        expires_at=now + timedelta(days=days_left) if days_left is not None else None)
+    Customer.objects.filter(pk=customer.pk).update(status="closed")
+    url = reverse("customers:reopen", args=[customer.pk])
+    assert login("Operator").post(url).status_code == 403
+    login("Admin").post(url)
+    assert Customer.objects.get().status == "active" and Service.objects.get().status == expected
+    blocked = RadCheck.objects.filter(username=customer.service.pppoe_username, attribute="Auth-Type").exists()
+    assert blocked == (expected != "active")
+    assert AuditLog.objects.filter(action="customer.reopen").count() == 1
+    login("Admin").post(url)  # not closed any more: refused
+    assert AuditLog.objects.filter(action="customer.reopen").count() == 1

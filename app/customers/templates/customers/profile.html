@@ -66,6 +66,11 @@
       <dt>Expires</dt><dd>{{ service.expires_at|date:"d-m-Y H:i"|default:"-" }}</dd>
     </dl>
   </div></div>
+  {% if customer.status == 'closed' and is_admin %}
+  <form method="post" action="{% url 'customers:reopen' customer.pk %}" onsubmit="return confirm('Reopen this account?')">{% csrf_token %}
+    <button class="btn btn-success btn-sm"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Reopen account</button>
+  </form>
+  {% endif %}
   {% if can_edit and customer.status != 'closed' %}
   <div class="d-flex flex-wrap gap-2 align-items-start">
     {% if not service.activated_at %}

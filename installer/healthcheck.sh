@@ -109,12 +109,22 @@ check_disk() {
 }
 
 check_clock() {
-  local tracking
+  local tracking ref offset="" dir=""
   tracking=$(chronyc -n tracking 2> /dev/null || true)
-  if [[ ${tracking} =~ Leap\ status\ *:\ Normal ]]; then
-    pass "server clock synchronised ($(sed -n 's/^System time *: //p' <<< "${tracking}"))"
-  else
+  ref=$(sed -n 's/^Reference ID *: //p' <<< "${tracking}")
+  read -r offset dir < <(sed -n 's/^System time *: \([0-9.]*\) seconds \(fast\|slow\) .*/\1 \2/p' \
+    <<< "${tracking}") || true
+  # Only WARN (note), never FAIL: a FAIL makes selfupdate.sh roll the update back.
+  if [[ ! ${tracking} =~ Leap\ status\ *:\ Normal ]]; then
     note "server clock not synchronised upstream (see: chronyc tracking)"
+  elif [[ ${ref^^} == *7F7F0101* || ${ref^^} == *LOCAL* ]]; then
+    note "server clock follows its own local clock, not an NTP server (see: chronyc sources)"
+  elif [[ -z ${offset} ]]; then
+    note "server clock offset unknown (see: chronyc tracking)"
+  elif awk -v o="${offset}" 'BEGIN { exit !(o > 5) }'; then
+    note "server clock ${offset} s ${dir} of NTP time (over 5 s, see: chronyc tracking)"
+  else
+    pass "server clock synchronised (${offset} s ${dir} of NTP time)"
   fi
 }
 

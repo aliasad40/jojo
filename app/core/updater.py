@@ -71,6 +71,15 @@ def read_status():
     return status
 
 
+def _failed_before(version):
+    """This version already failed and was rolled back: don't auto-retry it every hour (Update now still can)."""
+    try:
+        state = settings.ICPANEL_UPDATE_STATE.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return state.startswith(f"failed Update to {version} failed")
+
+
 def check():
     """Compare installed vs latest, record it, and auto-apply when the setting is on. Returns the status."""
     current = current_version()
@@ -84,7 +93,7 @@ def check():
         "url": latest["url"] if latest else "",
         "available": available,
     }
-    if available and SiteSettings.load().auto_update:
+    if available and SiteSettings.load().auto_update and not _failed_before(latest["version"]):
         from core.utils import service_control
 
         ok, msg = service_control("self-update", latest["version"])

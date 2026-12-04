@@ -18,7 +18,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from customers.models import CustomerVersion, Service
-from radius.models import Nas, RadAcct
+from radius.models import RadAcct
 
 from .models import PortAppMap
 
@@ -133,17 +133,23 @@ def fmt_time(dt):
 
 CH_TIME = "%Y-%m-%d %H:%M:%S"
 CH_COLUMNS = ("timestamp, protocol, private_ip, private_port, public_ip, public_port, dest_ip, dest_port, "
-              "session_end_time")
+              "session_end_time, router_ip")
 
 
 def alog_query(router, filters, start, end, limit, newest_first=True):
-    """(SQL, parameters). Every value, the table name included, is a ClickHouse server-side {name:Type} bind."""
+    """(SQL, parameters). Every value, the table name included, is a ClickHouse server-side {name:Type} bind.
+
+    router None = every router that logged in the window (deleted or re-addressed NAS included).
+    """
     if not isinstance(filters, Filters):
         raise TypeError("filters must be a validated Filters")
-    params = {"db": settings.ICPANEL_CH_DATABASE, "table": settings.ICPANEL_CH_TABLE, "router": _ip(router),
+    params = {"db": settings.ICPANEL_CH_DATABASE, "table": settings.ICPANEL_CH_TABLE,
               "start": start.astimezone(UTC).strftime(CH_TIME), "end": end.astimezone(UTC).strftime(CH_TIME),
               "limit": int(limit) + 1}
-    where = ["router_ip = {router:IPv4}", "timestamp >= {start:DateTime('UTC')}", "timestamp <= {end:DateTime('UTC')}"]
+    where = ["timestamp >= {start:DateTime('UTC')}", "timestamp <= {end:DateTime('UTC')}"]
+    if router is not None:
+        params["router"] = _ip(router)
+        where.insert(0, "router_ip = {router:IPv4}")
 
     def eq(column, name, kind, value):
         params[name] = value
@@ -189,14 +195,16 @@ def _utc(value):
     return value.replace(tzinfo=UTC) if timezone.is_naive(value) else value.astimezone(UTC)
 
 
-def parse_alog_row(row, router):
-    ts, proto, src, sport, pub, pport, dst, dport, end = row
-    return Flow(router, str(proto).upper(), str(src), sport or None, str(pub), pport or None, str(dst),
+def parse_alog_row(row):
+    ts, proto, src, sport, pub, pport, dst, dport, end, router = row
+    return Flow(str(router), str(proto).upper(), str(src), sport or None, str(pub), pport or None, str(dst),
                 dport or None, _utc(ts), _utc(end))
 
 
 def alog_flows(router, filters, start, end, limit, keep, newest_first=True, deadline=None):
-    """NAT log rows of one router from ClickHouse, filters pushed down, at most limit + 1 rows read."""
+    """(flows, truncated): NAT log rows of one router (None = all) from ClickHouse, filters pushed down, at most
+    limit + 1 rows read. truncated counts the raw rows, before keep() drops any, so a cut-off read is never
+    reported as complete."""
     if not settings.ICPANEL_CH_HOST:
         raise ComplianceError("Log server not configured (ICPANEL_CH_HOST is empty).")
     remaining = (time.monotonic() + SEARCH_TIMEOUT if deadline is None else deadline) - time.monotonic()
@@ -215,8 +223,8 @@ def alog_flows(router, filters, start, end, limit, keep, newest_first=True, dead
             client.close()
     except Exception as exc:  # driver, network and server errors all mean "log server unavailable"
         raise ComplianceError(f"Log server query failed: {str(exc).strip()[:200]}") from exc
-    flows = [parse_alog_row(row, router) for row in result.result_rows]
-    return [f for f in flows if start <= f.start <= end and keep(f)]
+    flows = [parse_alog_row(row) for row in result.result_rows]
+    return [f for f in flows if start <= f.start <= end and keep(f)], len(result.result_rows) > limit
 
 
 # ---------------------------------------------------------------- attribution and search
@@ -318,31 +326,33 @@ def resolve_ranges(identity, start, end):
 def search(filters, start, end, *, router=None, identity=None, limit=1000, newest_first=True):
     """Return (AnnexRow list in ANNEX_A_COLUMNS order, truncated).
 
-    router: a Nas IP to restrict to (default all routers, inactive too: their old flows still count).
+    router: a router IP to restrict to (default every router in the log, deleted or re-addressed NAS too: their
+    old flows still count, so the target set is never limited to the current Nas table).
     identity: {username|customer_id|cnic: value}; resolved to (router, framed IP, time) ranges from radacct first.
     """
     if not isinstance(filters, Filters):
         raise TypeError("filters must be a validated Filters")
     if not timedelta(0) < end - start <= MAX_WINDOW:
         raise ComplianceError("The time window must be more than 0 and at most 24 hours.")
-    routers = {n.ip: n for n in Nas.objects.all()}
-    if router is not None:
-        routers = {ip: n for ip, n in routers.items() if ip == router}
     if identity:
         targets = []
         for r, ip, t0, t1 in resolve_ranges(identity, start, end):
             narrowed = replace(filters, private_ip=ip)
-            if r in routers and filters.private_ip in ("", narrowed.private_ip) and t0 < t1:
+            # router_ip is an IPv4 column; a session whose NAS is no longer configured still counts.
+            if (router in (None, r) and ipaddress.ip_address(r).version == 4
+                    and filters.private_ip in ("", narrowed.private_ip) and t0 < t1):
                 targets.append((r, narrowed, t0, t1))
     else:
-        targets = [(ip, filters, start, end) for ip in routers]
+        targets = [(router, filters, start, end)]
     attributor = Attributor(start, end)
-    flows = []
+    flows, truncated = [], False
     deadline = time.monotonic() + SEARCH_TIMEOUT  # one budget for the whole search, not one per router
     for r, flt, t0, t1 in targets:
         def keep(f, flt=flt):
             return flt.matches(f) and not (flt.unattributed and attributor.session(f))
 
-        flows += alog_flows(r, flt, t0, t1, limit, keep, newest_first, deadline=deadline)
+        found, cut = alog_flows(r, flt, t0, t1, limit, keep, newest_first, deadline=deadline)
+        flows += found
+        truncated = truncated or cut
     flows.sort(key=lambda f: f.start, reverse=newest_first)
-    return [attributor.row(f) for f in flows[:limit]], len(flows) > limit
+    return [attributor.row(f) for f in flows[:limit]], truncated or len(flows) > limit

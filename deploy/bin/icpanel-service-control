@@ -107,6 +107,14 @@ self_update() {
   local state
   state=$(systemctl show -p ActiveState --value icpanel-selfupdate.service)
   [[ ${state} == inactive || ${state} == failed ]] || fail "an update is already running" 75
+  # restore.sh and selfupdate.sh both stop the panel and replace the database: never both at once.
+  state=$(systemctl show -p ActiveState --value icpanel-restore.service)
+  [[ ${state} == inactive || ${state} == failed ]] || fail "a restore is running" 75
+  # Upgrades only: a downgrade would run old code (and its migrations) on a newer schema.
+  local current
+  current=$(tr -d '[:space:]' < /opt/icpanel/VERSION)
+  [[ ${version} != "${current}" && $(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1) == "${version}" ]] \
+    || fail "version ${version} is not newer than the installed ${current//[^0-9A-Za-z.-]/?}" 65
   printf 'running Starting the update\n' > /run/icpanel-update.state
   chmod 0644 /run/icpanel-update.state
   # Its own transient unit: selfupdate.sh runs update.sh, which stops icpanel-web (the caller). --no-block:
@@ -147,6 +155,9 @@ restore() {
   # A running oneshot is "activating", which is-active does not count.
   state=$(systemctl show -p ActiveState --value icpanel-restore.service)
   [[ ${state} == inactive || ${state} == failed ]] || fail "a restore is already running" 75
+  # A self-update (or its rollback, which restores the database itself) must finish first.
+  state=$(systemctl show -p ActiveState --value icpanel-selfupdate.service)
+  [[ ${state} == inactive || ${state} == failed ]] || fail "an update is running" 75
   # No restore runs: anything still staged was left by one cut short by a crash.
   install -d -m 0700 -o root -g root "${STAGE_DIR}" "${KEY_DIR}"
   find "${STAGE_DIR}" "${KEY_DIR}" -mindepth 1 -delete

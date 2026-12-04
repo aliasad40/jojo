@@ -270,7 +270,7 @@ def test_last_admin_protection(admin_client, admin):
     assert admin.is_active
     r = admin_client.post(reverse("core:user_edit", args=[admin.pk]), {"first_name": "", "email": "", "role": OPERATOR})
     assert "role" in r.context["form"].errors
-    other = make_user("second", ADMIN, superuser=True)
+    other = make_user("second", ADMIN)
     assert not core_views.is_last_admin(admin)
     admin_client.post(reverse("core:user_edit", args=[other.pk]), {"first_name": "", "email": "", "role": OPERATOR})
     other.refresh_from_db()
@@ -278,6 +278,23 @@ def test_last_admin_protection(admin_client, admin):
     admin_client.post(reverse("core:user_toggle", args=[other.pk]))
     other.refresh_from_db()
     assert not other.is_active and AuditLog.objects.filter(action="user.deactivate").exists()
+
+
+@pytest.mark.django_db
+def test_admin_cannot_touch_superuser(admin_client, admin):
+    boss = make_user("root2", ADMIN, superuser=True)
+    pw = "Brand-new-pass-42"
+    urls = [("core:user_password", {"new_password1": pw, "new_password2": pw}),
+            ("core:user_edit", {"first_name": "", "email": "", "role": OPERATOR}), ("core:user_toggle", {})]
+    for name, data in urls:
+        assert admin_client.post(reverse(name, args=[boss.pk]), data).status_code == 403
+    boss.refresh_from_db()
+    assert boss.is_superuser and boss.is_active and not boss.check_password(pw)
+    admin.is_superuser = True
+    admin.save()
+    admin_client.post(reverse("core:user_password", args=[boss.pk]), {"new_password1": pw, "new_password2": pw})
+    boss.refresh_from_db()
+    assert boss.check_password(pw)
 
 
 @pytest.mark.django_db
@@ -648,6 +665,13 @@ def restore_dirs(settings, tmp_path):
     return settings
 
 
+@pytest.fixture
+def super_client(admin_client, admin):
+    admin.is_superuser = True
+    admin.save()
+    return admin_client
+
+
 def restore_post(client, **extra):
     data = {"source": "icpanel-20261202-0200.tar.age", "password": "Str0ng-pass-123", "confirm": "RESTORE",
             "key_file": SimpleUploadedFile("icpanel-backup-key.txt", KEY), **extra}
@@ -656,6 +680,9 @@ def restore_post(client, **extra):
 
 @pytest.mark.django_db
 def test_restore_checks_before_starting(admin_client, restore_dirs):
+    assert admin_client.get(reverse("core:backup_restore")).status_code == 403  # Admin, not superuser
+    admin_client = Client()
+    admin_client.force_login(make_user("root3", ADMIN, superuser=True))
     with mock.patch.object(core_views, "service_control") as run:
         errors = restore_post(admin_client, password="wrong", confirm="restore").context["form"].errors
         assert "Wrong password." in errors["password"] and "Type RESTORE in capitals." in errors["confirm"]
@@ -672,7 +699,8 @@ def test_restore_checks_before_starting(admin_client, restore_dirs):
 
 
 @pytest.mark.django_db
-def test_restore_starts_helper_with_saved_key(admin_client, restore_dirs):
+def test_restore_starts_helper_with_saved_key(super_client, restore_dirs):
+    admin_client = super_client
     upload_dir = restore_dirs.ICPANEL_RESTORE_UPLOAD_DIR
     with mock.patch.object(core_views, "service_control", return_value=(True, "restore started")) as run:
         resp = restore_post(admin_client)
@@ -706,11 +734,14 @@ def test_restore_state_needs_no_login(client, restore_dirs):
 
 
 @pytest.mark.django_db
-def test_restore_upload_auth_lets_only_admin_post(client, admin):
+def test_restore_upload_auth_lets_only_superuser_post(client, admin):
     url = reverse("core:restore_upload_auth")
     assert client.get(url, headers={"X-Original-Method": "POST"}).status_code == 403
     assert client.get(url, headers={"X-Original-Method": "GET"}).status_code == 204  # Django sends it to login
     client.force_login(admin)
+    assert client.get(url, headers={"X-Original-Method": "POST"}).status_code == 403
+    admin.is_superuser = True
+    admin.save()
     assert client.get(url, headers={"X-Original-Method": "POST"}).status_code == 204
 
 

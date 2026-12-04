@@ -165,7 +165,7 @@
 
     <div class="panel-card mt-3">
       <div class="panel-card-head">Backups on this server
-        <span class="d-flex gap-2"><a class="btn btn-outline-danger btn-sm" href="{% url 'core:backup_restore' %}"><i class="bi bi-database-up" aria-hidden="true"></i> Restore…</a>
+        <span class="d-flex gap-2">{% if request.user.is_superuser %}<a class="btn btn-outline-danger btn-sm" href="{% url 'core:backup_restore' %}"><i class="bi bi-database-up" aria-hidden="true"></i> Restore…</a>{% endif %}
         <form method="post" action="{% url 'core:backup_now' %}">{% csrf_token %}<button class="btn btn-primary btn-sm"><i class="bi bi-database-add" aria-hidden="true"></i> Backup now</button></form></span></div>
       <div class="panel-card-body">
         <p class="small text-body-secondary">Each file holds the whole database, settings (/etc/icpanel), the logo and the CNIC pictures,

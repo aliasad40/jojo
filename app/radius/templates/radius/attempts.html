@@ -33,7 +33,7 @@
       <td data-label="Time" class="text-nowrap">{{ row.authdate|date:"d-m-Y H:i:s" }}</td>
       <td data-label="Username" class="mono">{{ row.username }}</td>
       <td data-label="Customer">{% if row.service %}<a href="{% url 'customers:profile' row.service.customer_id %}">{{ row.service.customer }}</a>{% else %}-{% endif %}</td>
-      <td data-label="Password tried" class="mono">{% if row.password %}{{ row.password }}{% elif row.auth_type %}<span class="text-body-secondary small">{{ row.auth_type }}, not sent</span>{% else %}-{% endif %}</td>
+      <td data-label="Password tried" class="mono">{% if row.password %}{{ row.password }}{% elif row.reply == "Access-Accept" %}<span class="text-body-secondary small">correct (not stored)</span>{% elif row.auth_type %}<span class="text-body-secondary small">{{ row.auth_type }}, not sent</span>{% else %}-{% endif %}</td>
       <td data-label="Result">{% if row.reply == "Access-Accept" %}<span class="badge-status status-active">Accepted</span>{% else %}<span class="badge-status status-critical">Rejected</span>{% endif %}</td>
       <td data-label="Reason">{{ row.why|default:"-" }}</td>
       <td data-label="MAC" class="mono small">{{ row.mac|default:"-" }}</td>

@@ -63,13 +63,15 @@ def flow(router="192.168.88.1", src="100.64.0.10", start=T0, **kw):
 
 @pytest.fixture
 def fake_alog(monkeypatch):
-    """Stand-in for ClickHouse: {router ip: [Flow]}. Filters reach it through keep() (Filters.matches), as the
-    real query's pushed-down WHERE would; ordering and the limit + 1 read are the same."""
+    """Stand-in for ClickHouse: {router ip: [Flow]}, router None = every router logged (Nas row or not). Filters
+    reach it through keep() (Filters.matches), as the real query's pushed-down WHERE would; ordering and the
+    limit + 1 read are the same."""
     store = {}
 
     def alog_flows(router, filters, start, end, limit, keep, newest_first=True, deadline=None):
-        found = [f for f in store.get(router, []) if start <= f.start <= end and keep(f)]
-        return sorted(found, key=lambda f: f.start, reverse=newest_first)[:limit + 1]
+        logged = [f for r, fs in store.items() if router in (None, r) for f in fs]
+        found = [f for f in logged if start <= f.start <= end and keep(f)]
+        return sorted(found, key=lambda f: f.start, reverse=newest_first)[:limit + 1], len(found) > limit
 
     monkeypatch.setattr(annexa, "alog_flows", alog_flows)
     return store
@@ -299,7 +301,7 @@ def test_search_export_is_audited(admin_client, dirs, fake_alog):
 
 
 @pytest.mark.django_db
-def test_search_screen_and_bad_window(admin_client, dirs):
+def test_search_screen_and_bad_window(admin_client, dirs, fake_alog):
     response = admin_client.post(reverse("compliance:connection_logs"), {
         "window": "custom", "private_ip": "100.64.0.10", "start": "2026-11-30T09:00", "end": "2026-12-01T10:00"})
     assert response.status_code == 200 and response.context["form"].errors
@@ -420,6 +422,22 @@ def test_router_filter(dirs, three_flows, fake_alog):
 
 
 @pytest.mark.django_db
+def test_deleted_nas_still_searched(dirs, fake_alog):
+    """A NAS deleted (or re-addressed) after logging: its flows and radacct sessions still count."""
+    nas = make_nas("192.168.90.1")
+    make_customer(1, nas)
+    make_session("xyz.fsd.0001", nas.ip, "100.64.0.10", T0 - timedelta(hours=1))
+    fake_alog[nas.ip] = [flow(router=nas.ip, start=T0 + timedelta(minutes=1))]
+    nas.delete()
+    window = (T0, T0 + timedelta(hours=1))
+    rows, _ = annexa.search(Filters(), *window)
+    assert [r[9] for r in rows] == ["FSD-0001 / xyz.fsd.0001"]
+    rows, _ = annexa.search(Filters(), *window, identity={"username": "xyz.fsd.0001"})
+    assert dports(rows) == [443]
+    assert dports(annexa.search(Filters(), *window, router="192.168.90.1")[0]) == [443]
+
+
+@pytest.mark.django_db
 def test_latest_view_by_default(admin_client, dirs, fake_alog):
     """GET with no input: last hour, all routers, newest first."""
     now = timezone.now()
@@ -470,7 +488,7 @@ def test_bad_inputs_rejected(admin_client, monkeypatch, data):
 
 
 @pytest.mark.django_db
-def test_presets_set_the_window(admin_client, dirs):
+def test_presets_set_the_window(admin_client, dirs, fake_alog):
     before = timezone.now()
     admin_client.post(reverse("compliance:connection_logs"), {"window": "15m"})
     admin_client.post(reverse("compliance:connection_logs"), {"window": "today", "sort": "asc"})
@@ -528,9 +546,9 @@ T0_UTC = datetime(2026, 11, 30, 5, 0)  # naive UTC, as ClickHouse DateTime('UTC'
 
 
 def ch_row(minute=0, proto="tcp", src="100.64.0.10", sport=51234, pub="203.0.113.5", pport=40001,
-           dst="142.250.1.1", dport=443, end=None):
+           dst="142.250.1.1", dport=443, end=None, router="192.168.88.1"):
     return (T0_UTC + timedelta(minutes=minute), proto, ipaddress.IPv4Address(src), sport, ipaddress.IPv4Address(pub),
-            pport, ipaddress.IPv4Address(dst), dport, end)
+            pport, ipaddress.IPv4Address(dst), dport, end, ipaddress.IPv4Address(router))
 
 
 @pytest.fixture
@@ -587,8 +605,9 @@ def test_alog_query_is_parameterised_with_filters_pushed_down(settings):
 def test_alog_flows_maps_rows_in_utc(ch):
     ch.rows = [ch_row(minute=5, end=T0_UTC + timedelta(minutes=9)), ch_row(minute=1, proto="udp", dport=0),
                ch_row(minute=-1)]  # the last one is outside the window (clock rounding): dropped
-    flows = annexa.alog_flows("192.168.88.1", Filters(), T0, T0 + timedelta(hours=1), 10, lambda f: True)
-    assert len(flows) == 2
+    flows, truncated = annexa.alog_flows("192.168.88.1", Filters(), T0, T0 + timedelta(hours=1), 10, lambda f: True)
+    assert len(flows) == 2 and not truncated
+    assert all(f.router == "192.168.88.1" for f in flows)
     first, second = flows
     assert first.start == T0 + timedelta(minutes=5) and first.end == T0 + timedelta(minutes=9)
     assert first.start.utcoffset() == timedelta(0) and annexa.fmt_time(first.start) == "30-11-2026 10:05:00"
@@ -631,6 +650,29 @@ def test_search_dispatches_alog_with_attribution_and_truncation(ch):
     assert ch.calls[0][1]["limit"] == 3
     with pytest.raises(annexa.ComplianceError):
         annexa.search(Filters(), T0, T0 + timedelta(hours=25))
+
+
+@pytest.mark.django_db
+def test_unattributed_filter_still_flags_truncation(ch):
+    """ClickHouse read limit + 1 rows; dropping attributed ones in Python must not hide that the read was cut."""
+    nas = make_nas()
+    make_customer(1, nas)
+    make_session("xyz.fsd.0001", nas.ip, "100.64.0.10", T0 - timedelta(hours=1))
+    ch.rows = [ch_row(minute=3), ch_row(minute=2, src="100.64.0.99"), ch_row(minute=1)]
+    rows, truncated = annexa.search(Filters(unattributed=True), T0, T0 + timedelta(hours=1), limit=2)
+    assert [r[0] for r in rows] == ["100.64.0.99"] and truncated
+    ch.rows = ch.rows[:2]
+    assert annexa.search(Filters(unattributed=True), T0, T0 + timedelta(hours=1), limit=2)[1] is False
+
+
+@pytest.mark.django_db
+def test_all_routers_query_is_not_limited_to_current_nas(ch):
+    """No router picked: one query with no router_ip predicate, so a deleted / re-addressed NAS stays searchable."""
+    ch.rows = [ch_row(minute=1, router="10.20.30.1")]  # no Nas row for this router
+    rows, truncated = annexa.search(Filters(), T0, T0 + timedelta(hours=1))
+    sql, params, _ = ch.calls[0]
+    assert len(ch.calls) == 1 and "router_ip =" not in sql and "router" not in params
+    assert len(rows) == 1 and rows[0][9] == NOT_FOUND and not truncated
 
 
 @pytest.mark.django_db

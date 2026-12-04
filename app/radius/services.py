@@ -183,7 +183,10 @@ def selftest():
     except (OSError, subprocess.TimeoutExpired) as exc:
         log.warning("radius self-test failed: %s", type(exc).__name__)
         return False
-    return result.returncode == 0 and "Access-Accept" in result.stdout
+    if result.returncode == 0 and "Access-Accept" in result.stdout:
+        return True
+    log.warning("radius self-test failed rc=%s: %s %s", result.returncode, result.stdout[-300:], result.stderr[-300:])
+    return False
 
 
 def render_mikrotik_script(nas):
