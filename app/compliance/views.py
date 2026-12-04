@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
@@ -16,7 +17,7 @@ from core.roles import COMPLIANCE, role_required
 from customers.models import ANNEX_B_COLUMNS, Customer, Service
 from radius.models import RadAcct
 
-from . import annexa
+from . import annexa, inspection
 from .annexa import ANNEX_A_COLUMNS, LATEST_LIMIT, LATEST_WINDOW, MAX_WINDOW, NOT_FOUND, ComplianceError, Filters
 from .exports import table_response
 from .forms import AnnexBForm, ArchiveForm, ConnectionSearchForm, SessionHistoryForm, export_format
@@ -170,30 +171,58 @@ def inspection_report(request):
             "rows": {k: len(v) for k, v in tables.items() if isinstance(v, list)} if isinstance(tables, dict) else {},
             "done": done if isinstance(done, dict) else {}})
         return JsonResponse({"saved": timezone.localtime(report.updated_at).strftime("%d-%m-%Y %H:%M:%S")})
+    return render(request, "compliance/inspection_report.html", {
+        "report": report, "defaults": _report_defaults(), "tables": inspection.TABLES})
+
+
+def _report_defaults():
     site = SiteSettings.load()
-    defaults = {"company": site.company_name, "district": site.district.name if site.district else "",
-                "address": site.address}
-    return render(request, "compliance/inspection_report.html", {"report": report, "defaults": defaults})
+    return {"company": site.company_name, "district": site.district.name if site.district else "",
+            "address": site.address}
+
+
+@role_required(COMPLIANCE)
+@require_http_methods(["GET"])
+def inspection_report_pdf(request):
+    """The saved report as a PDF (no browser URL/date headers; checklist portrait, Pages 1-5 landscape)."""
+    report, _ = InspectionReport.objects.get_or_create(pk=1)
+    html = render_to_string("compliance/inspection_report_pdf.html", {
+        "pdf": True, "state": inspection.report_state(report.data, _report_defaults())})
+    try:
+        from weasyprint import HTML  # lazy: needs Pango, which only the Linux server has
+
+        data = HTML(string=html).write_pdf()
+    except (ImportError, OSError):
+        messages.error(request, "PDF engine (WeasyPrint/Pango) is not available on this server.")
+        return redirect("compliance:inspection_report")
+    audit(request, "compliance.inspection_report_pdf", obj=report)
+    response = HttpResponse(data, content_type="application/pdf")
+    name = f"PTA-Inspection-Report-{timezone.localdate():%Y-%m-%d}.pdf"
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    return response
 
 
 @role_required(COMPLIANCE)
 @require_POST
 def inspection_report_fill(request):
     """Sample lines for the report's Annex-A/B: the newest connections of the last 24 h from two different
-    customers, and those customers' register rows."""
+    customers (or two of one customer if only one is found), and those customers' register rows."""
     end = timezone.now()
     start = end - MAX_WINDOW
     try:
         rows, _ = annexa.search(Filters(), start, end, limit=500)
     except ComplianceError as exc:
         return JsonResponse({"error": str(exc)}, status=502)
+    known = [row for row in rows if row.customer_pk]
     picked, seen = [], []
-    for row in rows:
-        if row.customer_pk and row.customer_pk not in seen:
+    for row in known:
+        if row.customer_pk not in seen:
             seen.append(row.customer_pk)
             picked.append(row)
             if len(picked) == 2:
                 break
+    if len(picked) == 1 and len(known) > 1:  # only one customer online: their next connection as the second line
+        picked.append(known[1])
     customers = Customer.objects.in_bulk(seen)
     annex_b = [["" if v is None else str(v) for v in map(customers[pk].annex_b_snapshot().get, REPORT_ANNEX_B)]
                for pk in seen]

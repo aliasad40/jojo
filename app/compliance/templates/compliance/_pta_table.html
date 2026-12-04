@@ -1,0 +1,4 @@
+<table class="pta-table{% if spec.small %} pta-small{% endif %}">
+<thead>{% for hrow in head %}<tr>{% for text, rowspan, colspan in hrow %}<th{% if rowspan > 1 %} rowspan="{{ rowspan }}"{% endif %}{% if colspan > 1 %} colspan="{{ colspan }}"{% endif %}>{{ text }}</th>{% endfor %}</tr>{% endfor %}</thead>
+<tbody>{% for row in rows %}<tr>{% if spec.sno %}<td class="pta-sno">{{ forloop.counter }}</td>{% endif %}{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table>

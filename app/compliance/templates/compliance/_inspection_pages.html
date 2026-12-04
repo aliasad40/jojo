@@ -1,0 +1,65 @@
+{% load inspection_tags %}{# Pages of the PTA inspection report: the form (pdf=False, inspection.js fills the inputs) and the PDF (pdf=True, saved values from state). #}
+    <section class="pta-page pta-checklist"><div class="pta-sheet">
+      <p class="pta-title">Documents Required for Commencement Inspection – Class License for Internet Services at District Level</p>
+      <p><em>Instruction: Please tick (✓) the box against each document attached herewith.</em></p>
+      <p class="fw-bold mb-1">a. Service Level Agreement ("SLA") for Bandwidth, BRAS / AAA Server:</p>
+      <ul class="pta-check list-unstyled ps-3">
+        <li><label>i. {% pta_check "a1" %} <strong>Own BRAS / AAA Server:</strong> SLA for Bandwidth is required with LDI / LL / PTCL.</label></li>
+        <li class="pta-or">OR</li>
+        <li><label>ii. {% pta_check "a2" %} <strong>Utilizing BRAS / AAA Server of FLL Licensee:</strong> SLA for Bandwidth, Broadband Remote Access Server (BRAS) &amp; Authentication, Authorization and Accounting (AAA) Server, is required which should coverage storage of IP Resolution Logs and Subscriber Antecedents for one year by FLL Licensee.</label></li>
+      </ul>
+      <p class="fw-bold mb-1">b. Arrangement of Infrastructure:</p>
+      <ul class="pta-check list-unstyled ps-3">
+        <li><label>i. {% pta_check "b1" %} <strong>Acquisition of Last Mile Infrastructure:</strong> In case last mile infrastructure is acquired from Local Loop (LL) Licensee, Infrastructure Licensee (IL) or PTCL. SLA is required.</label></li>
+        <li class="pta-or">OR</li>
+        <li><label>ii. {% pta_check "b2" %} <strong>Deployment of Last Mile Infrastructure under Cable TV License:</strong> Provide copy of Cable TV license issued by PEMRA to Wireline-Licensing Division.</label></li>
+        <li class="pta-or">OR</li>
+        <li><label>iii. {% pta_check "b3" %} <strong>Self-Deployment of Infrastructure:</strong> In case the Licensee intends to lay down its own purpose specific transport/ Local Loop infrastructure just for providing Licensed Services, after three months of failure to obtain the desired infrastructure from any existing LDI/ LL/ IL or PTCL is required to provide evidence of correspondence with aforementioned licensee to Wireline-Licensing Division.</label></li>
+      </ul>
+      <p><label><span class="fw-bold">c.</span> {% pta_check "c" %} <strong>Code of Commercial Practice &amp; Standard Contract of Service:</strong> Submit Code of Commercial Practice and Standard Contract of Service to PTA's Commercial Affairs Division. Template for both the documents are available on PTA's website at https://www.pta.gov.pk/category/code-of-commercial-practice-standard-contract-524905252-2023-05-30 .</label></p>
+      <p><em>Note: One SLA may be provided to Wireline-Licensing Division for Bandwidth/ BRAS / AAA Server and/or Last Mile Infrastructure based upon applicability covering Scope, Area, Pricing Mechanism, Maintaining the Quality of Services (QoS), Dispute Resolution Mechanism and Force Majeure.</em></p>
+    </div>{% if not pdf %}<div class="mt-2 text-end"><button type="button" data-done="0"></button></div>{% endif %}</section>
+
+    <section class="pta-page"><div class="pta-sheet">
+      {% if not pdf %}<div class="alert alert-warning py-2 sample-banner">SAMPLE – grey text is an example only. Fill your own data.</div>{% endif %}
+      <p class="pta-title">Commencement Inspection Report – Class License for Internet Services at District Level –
+        {% if pdf %}<strong>{{ state.fields.company }}</strong>{% else %}<input data-field="company" placeholder="XYZ (Private) Limited" aria-label="Company name">{% endif %} –
+        {% if pdf %}<strong>{{ state.fields.district }}</strong>{% else %}<input data-field="district" placeholder="Faisalabad" aria-label="District">{% endif %}</p>
+      <h2>1. Location of Network Operation Center / Point of Presence ("PoP"):</h2>{% pta_table "t1" %}
+      <h2>2. Proposed / Target Areas of Operation in Licensed District:</h2>{% pta_table "t2" %}
+      <h2>3. Details of Bandwidth Acquisition:</h2>{% pta_table "t3" %}
+      <h2>4. Details of Transport Network: (From Upstream Provider PoP to Class Licensee PoP)</h2>{% pta_table "t4" %}
+    </div>{% if not pdf %}<div class="mt-2 text-end"><button type="button" data-done="1"></button></div>{% endif %}</section>
+
+    <section class="pta-page"><div class="pta-sheet">
+      <h2>5. Details of Last Mile Infrastructure: (From Class Licensee PoP to End User)</h2>{% pta_table "t5" %}
+      <h2>6. KMZ File:</h2>
+      <p>In case, OFC is self-deployed or under PEMRA Cable TV License, KMZ file has been provided. (Yes / No) —
+        {% if pdf %}<strong>{{ state.fields.kmz }}</strong>{% else %}<input class="pta-inline" data-field="kmz" placeholder="No – Not Applicable, as transport and last-mile OFC is acquired from PTCL." aria-label="KMZ file provided">{% endif %}</p>
+      <h2>7. Details of P2P Links:</h2>{% pta_table "t7" %}
+      <h2>8. List of Equipment:</h2>{% pta_table "t8" %}
+    </div>{% if not pdf %}<div class="mt-2 text-end"><button type="button" data-done="2"></button></div>{% endif %}</section>
+
+    <section class="pta-page"><div class="pta-sheet">
+      <h2>9. BRAS &amp; AAA Server Information:</h2>{% pta_table "t9" %}
+      <p class="mt-2"><strong>Explanation:</strong> <em>A test connection be deployed and browse for a few minutes, then disconnect the session. Afterwards, session logs be extracted from the AAA/RADIUS server and the BRAS. The record should show the results as per Annex-A and Annex-B of the document.</em></p>
+      <h2>10. IP Pool Information:</h2>{% pta_table "t10" %}
+    </div>{% if not pdf %}<div class="mt-2 text-end"><button type="button" data-done="3"></button></div>{% endif %}</section>
+
+    <section class="pta-page"><div class="pta-sheet">
+      <h2>11. Testing of Network:</h2>{% pta_table "t11" %}
+      <h2>12. Complaint Management System:</h2>{% pta_table "t12" %}
+      <h2>13. Power Arrangement:</h2>{% pta_table "t13" %}
+    </div>{% if not pdf %}<div class="mt-2 text-end"><button type="button" data-done="4"></button></div>{% endif %}</section>
+
+    <section class="pta-page"><div class="pta-sheet">
+{% if not pdf %}
+      <div class="no-print d-flex flex-wrap align-items-center gap-2 mb-2">
+        <button type="button" id="pta-fill" class="btn btn-sm btn-outline-primary"><i class="bi bi-database-down" aria-hidden="true"></i> Fill from logs</button>
+        <span id="pta-fill-msg" class="small text-body-secondary" role="status">Takes 2 connections of the last 24 hours from the log server (2 customers if possible), with their customers.</span>
+      </div>
+{% endif %}
+      <p class="pta-annex">Annex-A</p>{% pta_table "annexA" %}
+      <p class="pta-annex mt-3">Annex-B</p>{% pta_table "annexB" %}
+    </div>{% if not pdf %}<div class="mt-2 text-end"><button type="button" data-done="5"></button></div>{% endif %}</section>
+

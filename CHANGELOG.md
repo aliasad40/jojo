@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-04
+
+### Changed
+- PTA Inspection Report: Download PDF replaces browser printing. The PDF is made on the server: no browser URL or
+  date on the pages, the Documents Checklist is A4 portrait and Pages 1-5 landscape, with "Page X of Y" numbers.
+  Pending changes are saved before the download.
+- Fill from logs takes two connections of the same customer when only one customer was online in the last 24 hours.
+
 ## [1.0.5] - 2026-12-04
 
 ### Added

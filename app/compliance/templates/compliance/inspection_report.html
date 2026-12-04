@@ -24,27 +24,9 @@
   .pta-annex { text-align: right; font-weight: 700; margin: .5rem 0 .25rem; }
   .pta-check li { margin: .35rem 0; }
   .pta-or { text-align: center; font-weight: 700; font-style: italic; list-style: none; }
-  .pta-footer { display: none; }
-  @media screen { .pta-page.pta-off:not(.pta-printing) { display: none; } [data-table] { overflow-x: auto; }
-    .pta-small { min-width: 1100px; } }
-  @page { size: A4 landscape; margin: 10mm; }
-  @page pta-portrait { size: A4 portrait; margin: 15mm; }  /* Documents Checklist; Pages 1-5 stay landscape */
-  @media print {
-    .page-head, .pta-steps, .no-print, .sample-banner, .pta-page button { display: none !important; }
-    .pta-layout > * { width: 100% !important; flex: 0 0 100% !important; max-width: 100% !important; }
-    .pta-page { display: block !important; break-after: page; }
-    .pta-page:last-child { break-after: auto; }
-    .pta-page:first-child { page: pta-portrait; }  /* the checklist is the first section */
-    .pta-sheet { border: 0; padding: 0; background: #fff; color: #000; }
-    ::placeholder { color: transparent !important; }
-    textarea, input { border: 0 !important; background: transparent !important; resize: none; appearance: none; }
-    .pta-table { font-size: 9pt; }
-    .pta-small { font-size: 7.5pt; }
-    .pta-table th, .pta-table td { border: 1px solid #000; }
-    .pta-table th { background: #e6e6e6 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .pta-table tr { break-inside: avoid; }
-    .pta-footer { display: block; text-align: center; font-size: 8pt; margin-top: 6mm; }
-  }
+  .pta-page.pta-off { display: none; }
+  [data-table] { overflow-x: auto; }
+  .pta-small { min-width: 1100px; }
 </style>
 {% endblock %}
 {% block content %}
@@ -55,11 +37,12 @@
   </div>
   <div class="page-actions d-flex align-items-center gap-2">
     <span id="pta-status" class="small text-body-secondary" role="status">{% if report.updated_at and report.data %}Saved {{ report.updated_at|date:"d-m-Y H:i:s" }}{% endif %}</span>
-    <button type="button" id="pta-print" class="btn btn-primary"><i class="bi bi-printer" aria-hidden="true"></i> Print / PDF</button>
+    <a id="pta-pdf" class="btn btn-primary" href="{% url 'compliance:inspection_report_pdf' %}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Download PDF</a>
   </div>
 </div>
 {{ report.data|json_script:"pta-data" }}
 {{ defaults|json_script:"pta-defaults" }}
+{{ tables|json_script:"pta-tables" }}
 <div id="pta" class="row g-3 pta-layout" data-save-url="{% url 'compliance:inspection_report' %}" data-fill-url="{% url 'compliance:inspection_report_fill' %}" data-csrf="{{ csrf_token }}">
   <nav class="col-12 col-lg-2 pta-steps" aria-label="Report steps">
     <div class="list-group">
@@ -72,74 +55,7 @@
     </div>
   </nav>
   <div class="col-12 col-lg-10">
-
-    <section class="pta-page"><div class="pta-sheet">
-      <p class="pta-title">Documents Required for Commencement Inspection – Class License for Internet Services at District Level</p>
-      <p><em>Instruction: Please tick (✓) the box against each document attached herewith.</em></p>
-      <p class="fw-bold mb-1">a. Service Level Agreement ("SLA") for Bandwidth, BRAS / AAA Server:</p>
-      <ul class="pta-check list-unstyled ps-3">
-        <li><label>i. <input type="checkbox" class="form-check-input me-1" data-check="a1"> <strong>Own BRAS / AAA Server:</strong> SLA for Bandwidth is required with LDI / LL / PTCL.</label></li>
-        <li class="pta-or">OR</li>
-        <li><label>ii. <input type="checkbox" class="form-check-input me-1" data-check="a2"> <strong>Utilizing BRAS / AAA Server of FLL Licensee:</strong> SLA for Bandwidth, Broadband Remote Access Server (BRAS) &amp; Authentication, Authorization and Accounting (AAA) Server, is required which should coverage storage of IP Resolution Logs and Subscriber Antecedents for one year by FLL Licensee.</label></li>
-      </ul>
-      <p class="fw-bold mb-1">b. Arrangement of Infrastructure:</p>
-      <ul class="pta-check list-unstyled ps-3">
-        <li><label>i. <input type="checkbox" class="form-check-input me-1" data-check="b1"> <strong>Acquisition of Last Mile Infrastructure:</strong> In case last mile infrastructure is acquired from Local Loop (LL) Licensee, Infrastructure Licensee (IL) or PTCL. SLA is required.</label></li>
-        <li class="pta-or">OR</li>
-        <li><label>ii. <input type="checkbox" class="form-check-input me-1" data-check="b2"> <strong>Deployment of Last Mile Infrastructure under Cable TV License:</strong> Provide copy of Cable TV license issued by PEMRA to Wireline-Licensing Division.</label></li>
-        <li class="pta-or">OR</li>
-        <li><label>iii. <input type="checkbox" class="form-check-input me-1" data-check="b3"> <strong>Self-Deployment of Infrastructure:</strong> In case the Licensee intends to lay down its own purpose specific transport/ Local Loop infrastructure just for providing Licensed Services, after three months of failure to obtain the desired infrastructure from any existing LDI/ LL/ IL or PTCL is required to provide evidence of correspondence with aforementioned licensee to Wireline-Licensing Division.</label></li>
-      </ul>
-      <p><label><span class="fw-bold">c.</span> <input type="checkbox" class="form-check-input me-1" data-check="c"> <strong>Code of Commercial Practice &amp; Standard Contract of Service:</strong> Submit Code of Commercial Practice and Standard Contract of Service to PTA's Commercial Affairs Division. Template for both the documents are available on PTA's website at https://www.pta.gov.pk/category/code-of-commercial-practice-standard-contract-524905252-2023-05-30 .</label></p>
-      <p><em>Note: One SLA may be provided to Wireline-Licensing Division for Bandwidth/ BRAS / AAA Server and/or Last Mile Infrastructure based upon applicability covering Scope, Area, Pricing Mechanism, Maintaining the Quality of Services (QoS), Dispute Resolution Mechanism and Force Majeure.</em></p>
-    </div><div class="mt-2 text-end"><button type="button" data-done="0"></button></div></section>
-
-    <section class="pta-page"><div class="pta-sheet">
-      <div class="alert alert-warning py-2 sample-banner">SAMPLE – grey text is an example only. Fill your own data.</div>
-      <p class="pta-title">Commencement Inspection Report – Class License for Internet Services at District Level –
-        <input data-field="company" placeholder="XYZ (Private) Limited" aria-label="Company name"> –
-        <input data-field="district" placeholder="Faisalabad" aria-label="District"></p>
-      <h2>1. Location of Network Operation Center / Point of Presence ("PoP"):</h2><div data-table="t1"></div>
-      <h2>2. Proposed / Target Areas of Operation in Licensed District:</h2><div data-table="t2"></div>
-      <h2>3. Details of Bandwidth Acquisition:</h2><div data-table="t3"></div>
-      <h2>4. Details of Transport Network: (From Upstream Provider PoP to Class Licensee PoP)</h2><div data-table="t4"></div>
-      <p class="pta-footer">Page <strong>1</strong> of 5</p>
-    </div><div class="mt-2 text-end"><button type="button" data-done="1"></button></div></section>
-
-    <section class="pta-page"><div class="pta-sheet">
-      <h2>5. Details of Last Mile Infrastructure: (From Class Licensee PoP to End User)</h2><div data-table="t5"></div>
-      <h2>6. KMZ File:</h2>
-      <p>In case, OFC is self-deployed or under PEMRA Cable TV License, KMZ file has been provided. (Yes / No) —
-        <input class="pta-inline" data-field="kmz" placeholder="No – Not Applicable, as transport and last-mile OFC is acquired from PTCL." aria-label="KMZ file provided"></p>
-      <h2>7. Details of P2P Links:</h2><div data-table="t7"></div>
-      <h2>8. List of Equipment:</h2><div data-table="t8"></div>
-      <p class="pta-footer">Page <strong>2</strong> of 5</p>
-    </div><div class="mt-2 text-end"><button type="button" data-done="2"></button></div></section>
-
-    <section class="pta-page"><div class="pta-sheet">
-      <h2>9. BRAS &amp; AAA Server Information:</h2><div data-table="t9"></div>
-      <p class="mt-2"><strong>Explanation:</strong> <em>A test connection be deployed and browse for a few minutes, then disconnect the session. Afterwards, session logs be extracted from the AAA/RADIUS server and the BRAS. The record should show the results as per Annex-A and Annex-B of the document.</em></p>
-      <h2>10. IP Pool Information:</h2><div data-table="t10"></div>
-      <p class="pta-footer">Page <strong>3</strong> of 5</p>
-    </div><div class="mt-2 text-end"><button type="button" data-done="3"></button></div></section>
-
-    <section class="pta-page"><div class="pta-sheet">
-      <h2>11. Testing of Network:</h2><div data-table="t11"></div>
-      <h2>12. Complaint Management System:</h2><div data-table="t12"></div>
-      <h2>13. Power Arrangement:</h2><div data-table="t13"></div>
-      <p class="pta-footer">Page <strong>4</strong> of 5</p>
-    </div><div class="mt-2 text-end"><button type="button" data-done="4"></button></div></section>
-
-    <section class="pta-page"><div class="pta-sheet">
-      <div class="no-print d-flex flex-wrap align-items-center gap-2 mb-2">
-        <button type="button" id="pta-fill" class="btn btn-sm btn-outline-primary"><i class="bi bi-database-down" aria-hidden="true"></i> Fill from logs</button>
-        <span id="pta-fill-msg" class="small text-body-secondary" role="status">Takes 2 connections of the last 24 hours from the log server, with their customers.</span>
-      </div>
-      <p class="pta-annex">Annex-A</p><div data-table="annexA"></div>
-      <p class="pta-annex mt-3">Annex-B</p><div data-table="annexB"></div>
-      <p class="pta-footer">Page <strong>5</strong> of 5</p>
-    </div><div class="mt-2 text-end"><button type="button" data-done="5"></button></div></section>
-
+    {% include "compliance/_inspection_pages.html" %}
   </div>
 </div>
 {% endblock %}

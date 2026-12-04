@@ -842,6 +842,56 @@ def test_inspection_report_saves_and_reloads(admin_client, client, django_user_m
 
 
 @pytest.mark.django_db
+def test_inspection_report_pdf(admin_client, client, django_user_model, monkeypatch):
+    import sys
+    import types
+
+    from compliance import inspection
+
+    url = reverse("compliance:inspection_report")
+    page = admin_client.get(url).content.decode()
+    assert 'id="pta-tables"' in page and 'id="pta-pdf"' in page and "pta-print" not in page
+    data = {"fields": {"company": "KK <Networks>", "kmz": "No"}, "checklist": {"a1": True, "b1": "yes"},
+            "tables": {"t2": [["Faisalabad", "City", None], "junk"],
+                       "t9": [["AAA", "Own", "x", "y", "z", "w", "extra"]]}}
+    admin_client.post(url, json.dumps(data), content_type="application/json")
+
+    seen = {}
+
+    class FakeHTML:
+        def __init__(self, string):
+            seen["html"] = string
+
+        def write_pdf(self):
+            return b"%PDF-fake"
+
+    monkeypatch.setitem(sys.modules, "weasyprint", types.SimpleNamespace(HTML=FakeHTML))
+    response = admin_client.get(reverse("compliance:inspection_report_pdf"))
+    assert response.content == b"%PDF-fake" and response["Content-Type"] == "application/pdf"
+    assert response["Content-Disposition"].startswith('attachment; filename="PTA-Inspection-Report-')
+    html = seen["html"]
+    assert "@page checklist" in html and 'class="pta-page pta-checklist"' in html and "counter(pages)" in html
+    assert "<strong>KK &lt;Networks&gt;</strong>" in html  # escaped
+    assert html.count('<span class="pta-box">✓</span>') == 1  # only a real True ticks
+    assert "<td>Faisalabad</td><td>City</td><td></td><td></td>" in html  # None and missing cells are blank
+    assert "<input" not in html and "<textarea" not in html and "sample-banner" not in html
+    assert "Office No. 123" not in html  # sample rows are placeholders, never printed
+    assert AuditLog.objects.filter(action="compliance.inspection_report_pdf").count() == 1
+
+    state = inspection.report_state(data, {})
+    assert state["tables"]["t2"] == [["Faisalabad", "City", "", ""], ["", "", "", ""]]
+    assert state["tables"]["t9"] == [["AAA", "Own", "x", "y", "z", "w"]]  # cut to the columns
+    assert len(state["tables"]["t8"]) == len(inspection.TABLES["t8"]["rows"])  # never saved: blank sample rows
+    fresh = inspection.report_state({}, {"company": "KK", "district": "FSD", "address": "Plaza"})
+    assert fresh["fields"] == {"company": "KK", "district": "FSD"} and fresh["tables"]["t1"][0][:2] == ["Plaza", "FSD"]
+    head = inspection.header_rows(inspection.TABLES["t9"])
+    assert len(head) == 2 and ("In case of Own BRAS / AAA Server", 1, 2) in head[0] and head[0][0] == ("S.No", 2, 1)
+
+    client.force_login(django_user_model.objects.create_user("op2", password="Operator-Pass-1"))
+    assert client.get(reverse("compliance:inspection_report_pdf")).status_code == 403
+
+
+@pytest.mark.django_db
 def test_inspection_report_fill_takes_two_customers(admin_client, monkeypatch):
     nas = make_nas()
     first, second = make_customer(1, nas), make_customer(2, nas, cnic="35202-2222222-2")
@@ -859,3 +909,9 @@ def test_inspection_report_fill_takes_two_customers(admin_client, monkeypatch):
     assert j["annex_b"][0][-1] == first.type
     assert AuditLog.objects.filter(action="compliance.inspection_report_fill").count() == 1
     assert admin_client.get(reverse("compliance:inspection_report_fill")).status_code == 405
+
+    rows[:] = [row(None, "1"), row(first.pk, "2"), row(None, "3"), row(first.pk, "5")]  # one customer only
+    j = admin_client.post(reverse("compliance:inspection_report_fill")).json()
+    assert [r[1] for r in j["annex_a"]] == ["2", "5"] and [r[0] for r in j["annex_b"]] == ["FSD-0001"]
+    rows[:] = [row(first.pk, "2")]  # a single connection: one line, nothing invented
+    assert len(admin_client.post(reverse("compliance:inspection_report_fill")).json()["annex_a"]) == 1

@@ -1,0 +1,242 @@
+"""PTA Commencement Inspection Report: the table layout (the form's inspection.js and the PDF both use it) and the
+saved form as the page shows it. rows hold the grey sample text: placeholders on the page, never printed."""
+
+TABLES = {'t1': {'dynamic': True,
+        'cols': ['Address', 'District', 'Tehsil', 'Union Council', 'Latitude', 'Longitude'],
+        'rows': [['Office No. 123, 1st Floor, Sample Plaza, Kohinoor City, Jaranwala Road, Faisalabad',
+                  'Faisalabad',
+                  'Faisalabad City',
+                  'UC-162 (Chak No. 74 JB Thikriwala)',
+                  '31.412000° N',
+                  '73.113500° E']]},
+ 't2': {'sno': 'S.No',
+        'dynamic': True,
+        'cols': ['District', 'Tehsil', 'Union Council', 'Name of Area'],
+        'rows': [['Faisalabad', 'Faisalabad City', 'UC-162', 'Chak No. 74 JB Thikriwala'],
+                 ['Faisalabad', 'Faisalabad City', 'UC-163', 'Chak No. 78 JB Jowadi']]},
+ 't3': {'sno': 'S.No',
+        'dynamic': True,
+        'cols': ['Name of Upstream Provider', 'License Type of Upstream Provider', 'Bandwidth Capacity (Mbps)'],
+        'rows': [['Pakistan Telecommunication Company Limited (PTCL)', 'Integrated', '10']]},
+ 't4': {'sno': 'S.No',
+        'dynamic': True,
+        'cols': ['Type of Network',
+                 'Mode',
+                 'Name of Licensee from whom Transport Network is acquired',
+                 'Type of Licensee from whom Transport Network is acquired',
+                 'Length of OFC (Km)'],
+        'rows': [['Transport Network', 'Acquired from Licensee', 'PTCL', 'LDI', '5 Km']]},
+ 't5': {'sno': 'S.No',
+        'dynamic': True,
+        'cols': ['Type of Network',
+                 'Mode',
+                 'Name of Licensee from whom last mile Infra is acquired',
+                 'Type of License from whom last mile Infra is acquired',
+                 'Length of OFC (Km)'],
+        'rows': [['Last Mile Infrastructure', 'Acquired from Licensee', 'PTCL', 'Integrated', '7 Km']]},
+ 't7': {'sno': 'Sr.No',
+        'dynamic': True,
+        'cols': ['Location of Link A',
+                 'Coordinates of Link A',
+                 'Location of Link B',
+                 'Coordinates of Link B',
+                 'Frequency',
+                 'Bandwidth',
+                 'Link Registered with FAB'],
+        'rows': [['NOC, Kohinoor City',
+                  '31.412000° N, 73.113500° E',
+                  'Rooftop PoP, Madina Town',
+                  '31.426800° N, 73.091500° E',
+                  '5800 MHz',
+                  '40 MHz',
+                  'Yes']]},
+ 't8': {'sno': 'S.No',
+        'dynamic': True,
+        'cols': ['Equipment Name',
+                 'Type of Equipment',
+                 'Manufacturer',
+                 'Function',
+                 'Type Approval Status of Terminal Equipment'],
+        'rows': [['BRAS – (Model)',
+                  'Network Equipment',
+                  'Huawei / Cisco / Juniper etc',
+                  'Session termination, IP assignment and bandwidth control',
+                  'Not Applicable'],
+                 ['AAA / RADIUS Server – (Model)',
+                  'Network Equipment',
+                  'Huawei / Cisco / Juniper / Dell etc',
+                  'Subscriber authentication, authorization, accounting and IP log storage',
+                  'Not Applicable'],
+                 ['Switch – (Model)',
+                  'Network Equipment',
+                  'Huawei / Cisco / Juniper etc',
+                  'Core switching at NOC',
+                  'Not Applicable'],
+                 ['P2P Radio – (Model)',
+                  'Network Equipment',
+                  'Huawei / Ubiquiti etc',
+                  'Wireless point-to-point link (NOC to Madina Town PoP)',
+                  'Not Applicable'],
+                 ['ONT – (Model)',
+                  'Terminal Equipment',
+                  'Huawei',
+                  'Customer-premises GPON terminal with Wi-Fi',
+                  'Approved']]},
+ 't9': {'sno': 'S.No',
+        'dynamic': True,
+        'group': {'at': 2, 'label': 'In case of Own BRAS / AAA Server'},
+        'cols': ['Type of Equipment',
+                 'Own / Upstream Provider',
+                 'Coordinates are required.',
+                 'Testing is performed to ensure record / store IP Logs & Subscriber Antecedents as per Annex-A '
+                 'and Annex-B.',
+                 'Name of Upstream Service Provider who has extended BRAS / AAA Server',
+                 'License Type of Service Provider'],
+        'rows': [['AAA Server', 'Own', '31.412000° N, 73.113500° E', 'Yes', 'Not Applicable', 'Not Applicable'],
+                 ['BRAS', 'Own', '31.412000° N, 73.113500° E', 'Yes', 'Not Applicable', 'Not Applicable']]},
+ 't10': {'sno': 'S.No',
+         'dynamic': True,
+         'cols': ['IP Pool',
+                  'CIDR (e.g /24)',
+                  'Own / Leased / Upstream IP are being utilized',
+                  'Name of Upstream Service Provider',
+                  'License Type of Service Provider'],
+         'rows': [['203.0.113.0', '/27', 'Upstream IP are being utilized', 'PTCL', 'Integrated License']]},
+ 't11': {'dynamic': True,
+         'cols': ['Internet Package (Mbps)', 'Upload Throughput (Mbps)', 'Download Throughput (Mbps)'],
+         'rows': [['20', '19.4', '19.7']]},
+ 't12': {'cols': ['Type of Complaint Management System\nOnline / Manual', 'Details'],
+         'rows': [['Online',
+                   'Online – web-based ticketing system (support.xyz.com.pk) with 24/7 helpline 041-XXXXXXX and '
+                   'WhatsApp; a ticket number is sent to the customer by SMS and resolution time is tracked.']]},
+ 't13': {'dynamic': True,
+         'cols': ['Power Arrangement', 'Type', 'Details (If Any)'],
+         'rows': [['Main', 'Commercial Power', 'FESCO three-phase commercial connection'],
+                  ['Backup', 'UPS', '2 × 3 kVA online UPS, approx. 2 hours backup'],
+                  ['Backup', 'Genset', '15 kVA diesel generator with automatic transfer switch (ATS)'],
+                  ['Backup', 'Solar', '5 kW hybrid solar system with battery bank']]},
+ 'annexA': {'dynamic': True,
+            'small': True,
+            'cols': ['Private IP',
+                     'Private Port',
+                     'Public IP',
+                     'Public Port',
+                     'Dest IP',
+                     'Dest Port',
+                     'Protocol /App',
+                     'Session Start Time',
+                     'Session End Time',
+                     'Subscriber/ User ID',
+                     'CNIC/ID',
+                     'Address',
+                     'Phone No.'],
+            'rows': [['10.10.1.25',
+                      '51234',
+                      '203.0.113.10',
+                      '40001',
+                      '142.250.181.14',
+                      '443',
+                      'TCP / HTTPS',
+                      '15-10-2026 11:02:15',
+                      '15-10-2026 11:07:40',
+                      'xyz.fsd.0001',
+                      '33100-1234567-1',
+                      'House XX, Street YY, Kohinoor City, Faisalabad',
+                      '0300-1234567'],
+                     ['10.10.1.26',
+                      '49820',
+                      '203.0.113.11',
+                      '40102',
+                      '104.18.32.47',
+                      '80',
+                      'TCP / HTTP',
+                      '15-10-2026 11:10:05',
+                      '15-10-2026 11:25:31',
+                      'xyz.fsd.0002',
+                      '33100-7654321-2',
+                      'Shop #X, Main Bazar, Madina Town, Faisalabad',
+                      '0321-7654321']]},
+ 'annexB': {'dynamic': True,
+            'small': True,
+            'cols': ['Customer ID',
+                     'Name',
+                     'Mobile',
+                     'Alternate Contact',
+                     'Email',
+                     'CNIC',
+                     'NTN',
+                     'Address',
+                     'Area',
+                     'City',
+                     'Latitude',
+                     'Longitude',
+                     'Type'],
+            'rows': [['FSD-0001',
+                      'Mr. YY',
+                      '0300-1234567',
+                      '0333-1112223',
+                      'yyy@example.com',
+                      '33100-1234567-1',
+                      'Not Applicable',
+                      'House 12, Street 4',
+                      'Kohinoor City',
+                      'Faisalabad',
+                      '31.413500',
+                      '73.115000',
+                      'Residential'],
+                     ['FSD-0002',
+                      'ABC Traders',
+                      '0321-7654321',
+                      '041-2233445',
+                      'info@example.com',
+                      '33100-7654321-2',
+                      '1234567-8',
+                      'Shop 3, Main Bazar',
+                      'Madina Town',
+                      'Faisalabad',
+                      '31.427000',
+                      '73.092000',
+                      'Corporate']]}}
+
+
+def _obj(value):
+    return value if isinstance(value, dict) else {}
+
+
+def report_state(data, defaults):
+    """The form as the page shows it (same rules as inspection.js): saved values, or Settings for a fresh form."""
+    data = _obj(data)
+    fields, tables, checklist = _obj(data.get("fields")), _obj(data.get("tables")), _obj(data.get("checklist"))
+    if not data:
+        fields = {"company": defaults.get("company", ""), "district": defaults.get("district", "")}
+        if defaults.get("address") or defaults.get("district"):
+            tables = {"t1": [[defaults.get("address", ""), defaults.get("district", ""), "", "", "", ""]]}
+    return {"fields": {k: "" if v is None else str(v) for k, v in fields.items()},
+            "checklist": {k: v is True for k, v in checklist.items()},
+            "tables": {tid: _rows(spec, tables.get(tid)) for tid, spec in TABLES.items()}}
+
+
+def _rows(spec, saved):
+    """Saved rows cut or padded to the table's columns; a table never saved shows the sample's number of blank rows."""
+    width = len(spec["cols"])
+    if not isinstance(saved, list):
+        return [[""] * width for _ in spec["rows"]]
+    rows = []
+    for row in saved:
+        cells = ["" if v is None else str(v) for v in (row if isinstance(row, list) else [])][:width]
+        rows.append(cells + [""] * (width - len(cells)))
+    return rows
+
+
+def header_rows(spec):
+    """<thead> rows as (text, rowspan, colspan) cells, like renderTable() in inspection.js (t9 has a 2-column group)."""
+    group, span = spec.get("group"), 2 if spec.get("group") else 1
+    top = [(spec["sno"], span, 1)] if spec.get("sno") else []
+    for j, col in enumerate(spec["cols"]):
+        if group and j == group["at"]:
+            top.append((group["label"], 1, 2))
+        elif not group or j != group["at"] + 1:
+            top.append((col, span, 1))
+    if not group:
+        return [top]
+    return [top, [(spec["cols"][group["at"]], 1, 1), (spec["cols"][group["at"] + 1], 1, 1)]]
