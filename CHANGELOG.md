@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-28
+
+### Removed
+- About page (credits, disclaimer, Urdu text) and its sidebar and user-menu links.
+
 ## [1.0.6] - 2026-12-04
 
 ### Changed
