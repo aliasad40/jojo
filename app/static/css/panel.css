@@ -411,7 +411,6 @@ pre { white-space: pre-wrap; word-break: break-word; }
   border-radius: 0 3px 3px 0; background: var(--ip-sidebar-indicator);
 }
 .app-sidebar .nav-link:focus-visible { box-shadow: 0 0 0 2px var(--ip-sidebar-focus); }
-.sidebar-foot { padding: .5rem 0 .75rem; border-top: 1px solid var(--ip-sidebar-line); }
 
 .app-topbar {
   position: sticky; top: 0; z-index: 1020;

@@ -689,11 +689,6 @@ def set_theme(request):
     return redirect("nms:dashboard")
 
 
-@login_required
-def about(request):
-    return render(request, "core/about.html", {"version": current_version()})
-
-
 @role_required(ADMIN)
 def staff(request):
     """HR directory: every staff account with designation, contact, shift and who is on shift now."""

@@ -32,5 +32,4 @@ urlpatterns = [
     path("users/<int:pk>/password/", views.user_password, name="user_password"),
     path("audit/", views.audit_log, name="audit"),
     path("theme/", views.set_theme, name="set_theme"),
-    path("about/", views.about, name="about"),
 ]

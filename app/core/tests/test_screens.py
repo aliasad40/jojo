@@ -531,22 +531,8 @@ def test_staff_profile_shift_and_theme(admin_client):
     assert admin_client.post(reverse("core:user_new"), bad).status_code == 200  # start without end
 
     assert admin_client.post(reverse("core:set_theme"), {"theme": "midnight", "next": "/"}).status_code == 302
-    assert 'data-theme="midnight"' in admin_client.get(reverse("core:about")).content.decode()
+    assert 'data-theme="midnight"' in admin_client.get(reverse("core:settings")).content.decode()
     assert admin_client.post(reverse("core:set_theme"), {"theme": "neon"}).status_code == 404
-
-
-@pytest.mark.django_db
-def test_about_page_has_credits_disclaimer_and_urdu(client):
-    from django.contrib.auth.models import User as U
-
-    client.force_login(U.objects.create_user("viewer", password="Long-enough-pass1"))
-    html = client.get(reverse("core:about")).content.decode()
-    for text in ("ali.asad@kknetworks.com.pk", "free of cost", "offence under the laws of Pakistan",
-                 "not developed, approved or endorsed", "2026–2027", 'lang="ur"', "اعلانِ دستبرداری",
-                 "genuine customer data", "cancellation of the licence", "about-urdu.png",
-                 "لائسنس معطل یا منسوخ"):
-        assert text in html
-    assert "Rendered in Nastaleeq" not in html  # template comments must not reach the page
 
 
 @pytest.mark.django_db

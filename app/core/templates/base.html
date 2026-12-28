@@ -11,7 +11,7 @@
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 {% if user.is_authenticated %}
-{% url 'core:about' as u_about %}{% url 'core:set_theme' as u_theme %}
+{% url 'core:set_theme' as u_theme %}
 <a class="visually-hidden-focusable skip-link" href="#main">Skip to content</a>
 <div class="app-shell">
   <aside id="sidebar" class="app-sidebar offcanvas-lg offcanvas-start" data-bs-theme="{% if theme == 'plum' %}light{% else %}dark{% endif %}" tabindex="-1" aria-label="Main menu">
@@ -42,16 +42,13 @@
 
       {% if is_admin %}<div class="nav-group">Admin</div>
       {% if u_packages %}<a class="nav-link {% if ns == 'customers' and url|slice:':7' == 'package' %}active{% endif %}" href="{{ u_packages }}"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Packages</span></a>{% endif %}
-      <a class="nav-link {% if ns == 'core' and url|slice:':4' != 'user' and url != 'audit' and url != 'about' and url != 'staff' %}active{% endif %}" href="{% url 'core:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span></a>
+      <a class="nav-link {% if ns == 'core' and url|slice:':4' != 'user' and url != 'audit' and url != 'staff' %}active{% endif %}" href="{% url 'core:settings' %}"><i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span></a>
       {% url 'core:staff' as u_staff %}{% if u_staff %}<a class="nav-link {% if url == 'staff' %}active{% endif %}" href="{{ u_staff }}"><i class="bi bi-people-fill" aria-hidden="true"></i><span>Staff (HR)</span></a>{% endif %}
       <a class="nav-link {% if ns == 'core' and url|slice:':4' == 'user' %}active{% endif %}" href="{% url 'core:users' %}"><i class="bi bi-person-badge" aria-hidden="true"></i><span>Users</span></a>
       <a class="nav-link {% if url == 'audit' %}active{% endif %}" href="{% url 'core:audit' %}"><i class="bi bi-journal-text" aria-hidden="true"></i><span>Audit Log</span></a>
       {% endif %}
       {% endwith %}
     </nav>
-    {% if u_about %}<div class="sidebar-foot">
-      <a class="nav-link {% if request.resolver_match.url_name == 'about' %}active{% endif %}" href="{{ u_about }}"><i class="bi bi-info-circle" aria-hidden="true"></i><span>About</span></a>
-    </div>{% endif %}
   </aside>
 
   <div class="app-main">
@@ -74,7 +71,6 @@
             <button class="dropdown-item theme-option"{% if key == theme %} aria-current="true"{% endif %}><span class="theme-swatch sw-{{ key }}" aria-hidden="true"></span><span class="flex-grow-1">{{ label }}</span>{% if key == theme %}<i class="bi bi-check2" aria-hidden="true"></i>{% endif %}</button>
           </form>{% endfor %}{% endif %}
           <div class="dropdown-divider"></div>
-          {% if u_about %}<a class="dropdown-item" href="{{ u_about }}"><i class="bi bi-info-circle" aria-hidden="true"></i> About</a>{% endif %}
           <form method="post" action="{% url 'core:logout' %}">{% csrf_token %}
             <button class="dropdown-item text-danger"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Log out</button>
           </form>
