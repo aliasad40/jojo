@@ -41,7 +41,7 @@ check_disk() {
 }
 
 check_apt() {
-  timeout 120 apt-get update -qq || die "apt repositories are not reachable; check DNS and Internet access"
+  APT_TIMEOUT=120 apt_get update -qq || die "apt repositories are not reachable; check DNS and Internet access"
 }
 
 check_ports() {

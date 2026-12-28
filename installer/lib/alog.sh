@@ -49,7 +49,7 @@ alog_packages() {
   local line="deb [signed-by=${CH_KEYRING}] https://packages.clickhouse.com/deb stable main"
   if [[ ! -f ${CH_LIST} || $(cat "${CH_LIST}") != "${line}" ]]; then
     printf '%s\n' "${line}" > "${CH_LIST}"
-    timeout 120 apt-get update -qq || die "apt update failed after adding the ClickHouse repository"
+    APT_TIMEOUT=120 apt_get update -qq || die "apt update failed after adding the ClickHouse repository"
   fi
   # Pin the 26.3 LTS series. Newer builds (26.8+) need AVX2/BMI2 and die with "Illegal instruction" on older
   # Xeons (seen on an E5-4657L v2, x86-64-v2); 26.3 runs there and still gets patch releases.
@@ -58,7 +58,7 @@ alog_packages() {
     "Pin-Priority: 1001" > /etc/apt/preferences.d/icpanel-clickhouse
   # No debconf prompt; the default user is then locked with a random password (clickhouse-users.xml).
   printf 'clickhouse-server clickhouse-server/default-password password\n' | debconf-set-selections
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-downgrades \
+  DEBIAN_FRONTEND=noninteractive apt_get install -y -q --allow-downgrades \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
     clickhouse-server clickhouse-client clickhouse-common-static redis-server
   clickhouse local --query "SELECT 1" > /dev/null 2>&1 \

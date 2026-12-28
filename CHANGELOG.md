@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-28
+
+### Fixed
+- Self-update: a rolled-back update left every timer (billing, expiry, jobs, backup, ...) stopped, and each later
+  update then failed its health check and rolled back again. An update now starts the timers also when none was
+  running, before its final health check, and a clean rollback starts them too.
+- Install and update wait for apt's locks (apt-daily, unattended-upgrades) instead of failing: the dpkg lock is
+  waited for, a lists or archives lock is retried for up to 5 minutes.
+
 ## [1.0.7] - 2026-12-28
 
 ### Removed

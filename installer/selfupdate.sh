@@ -119,6 +119,9 @@ main() {
   elif ! "${oldrel}/installer/update.sh"; then
     problems+=("reinstall of ${old} failed (journalctl -u icpanel-selfupdate)")
     systemctl start freeradius icpanel-web.service icpanel-nms.service 'icpanel-*.timer' || true
+  else
+    # stop_panel stopped every timer, and releases before 1.0.8 do not start them again after an update run.
+    systemctl start 'icpanel-*.timer' || problems+=("timers not started (systemctl list-timers 'icpanel-*')")
   fi
 
   if (( ${#problems[@]} )); then

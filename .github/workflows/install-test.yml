@@ -55,6 +55,15 @@ jobs:
       - name: Health check
         run: sudo /opt/icpanel/installer/healthcheck.sh
 
+      # A rolled-back self-update leaves every timer stopped; the next update must start them again (1.0.8).
+      - name: Update run with every timer stopped
+        run: |
+          sudo systemctl stop 'icpanel-*.timer'
+          sudo bash installer/update.sh
+
+      - name: Health check (timers running again)
+        run: sudo /opt/icpanel/installer/healthcheck.sh
+
       - name: Logs on failure
         if: failure()
         run: >-

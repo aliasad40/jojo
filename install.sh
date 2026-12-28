@@ -69,9 +69,11 @@ collect_answers() {
 # Started again on exit, also on failure; step_web adds the new release's timers to the list.
 PAUSED_TIMERS=()
 pause_timers() {
+  # The trap first, also when none is active (a rolled-back update leaves them stopped): step_web adds the
+  # release's timers to the list, and only this trap starts them again.
+  trap resume_timers EXIT
   mapfile -t PAUSED_TIMERS < <(systemctl list-units --plain --no-legend --state=active 'icpanel-*.timer' | awk '{print $1}')
   (( ${#PAUSED_TIMERS[@]} )) || return 0
-  trap resume_timers EXIT
   log "Pausing timers until the update ends: ${PAUSED_TIMERS[*]}"
   systemctl stop "${PAUSED_TIMERS[@]}"
 }
@@ -80,6 +82,7 @@ pause_timers() {
 resume_timers() {
   (( ${#PAUSED_TIMERS[@]} )) || return 0
   systemctl start "${PAUSED_TIMERS[@]}" || warn "Could not start every timer: systemctl list-timers 'icpanel-*'"
+  PAUSED_TIMERS=()
 }
 
 # Rollback path for updates: an encrypted backup taken with the currently installed scripts.
@@ -116,6 +119,7 @@ main() {
   step_firewall
   step_nas_sync
   step_keys
+  resume_timers  # every step is done: timers run again before step_finish's health check, which checks them
   step_finish
 }
 

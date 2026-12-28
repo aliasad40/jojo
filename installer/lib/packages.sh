@@ -26,6 +26,6 @@ step_packages() {
     timedatectl set-timezone Asia/Karachi
   fi
   # confold: keep our edited conffiles (e.g. FreeRADIUS clients.conf) on package upgrades, never prompt.
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+  DEBIAN_FRONTEND=noninteractive apt_get install -y -q \
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${pkgs[@]}"
 }

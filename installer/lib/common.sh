@@ -46,6 +46,28 @@ die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 # Report the failing command and line instead of exiting silently under set -e.
 trap 'die "command failed at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}"' ERR
 
+# apt-get that waits while another apt run (apt-daily, unattended-upgrades) holds apt's locks, instead of
+# failing the install or update. DPkg::Lock::Timeout covers only the dpkg frontend lock; the lists and archives
+# locks have no wait option, so a lock error is retried: 10 tries, 30 s apart. APT_TIMEOUT (seconds, default
+# 0 = none) bounds each try. Usage: [DEBIAN_FRONTEND=...] [APT_TIMEOUT=120] apt_get <apt-get arguments>
+apt_get() {
+  local - out try rc
+  set -o pipefail  # apt-get's status, not tee's (local -: the option ends with the function)
+  out=$(mktemp)
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    rc=0
+    # LC_MESSAGES only (English errors for the grep): LC_ALL would also reach the packages' maintainer scripts,
+    # e.g. the locale of the PostgreSQL cluster a fresh install creates.
+    LC_MESSAGES=C timeout "${APT_TIMEOUT:-0}" apt-get -o DPkg::Lock::Timeout=60 "$@" 2>&1 | tee "${out}" || rc=$?
+    (( rc == 0 )) && { rm -f "${out}"; return 0; }
+    grep -q -E 'Could not get lock|Unable to lock' "${out}" || break
+    log "apt is busy (another apt run holds its lock); retry ${try}/10 in 30 s"
+    sleep 30
+  done
+  rm -f "${out}"
+  return "${rc}"
+}
+
 # IPv4 without leading zeros (avoids octal ambiguity in other tools).
 valid_ipv4() {
   [[ $1 =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
